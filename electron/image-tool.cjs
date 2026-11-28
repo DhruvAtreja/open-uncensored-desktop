@@ -17,6 +17,14 @@ const DEFAULT_MODEL = "z-image-turbo";
 const DEFAULT_EDIT_MODEL = "qwen-image-3-edit"; // when reference images are given (best in Dhruv's tests, 2026-11-12)
 const MAX_REF_BYTES = 20 * 1024 * 1024;
 const SIZES = ["1024x1024", "1024x1536", "1536x1024", "1024x1792", "1792x1024", "512x512"];
+// Guardrails against silent agent burn loops (2026-11-28: a user asked for 1 image and the agent
+// retried / self-re-edited 15-20 times in one go, spending several dollars without showing the first output).
+const MAX_CONSECUTIVE_ERRORS = 2;
+const SELF_REEDIT_WINDOW_MS = 180_000;
+const MAX_SELF_REEDITS_IN_WINDOW = 1;
+let consecutiveErrors = 0;
+const generatedFiles = new Map(); // resolved path -> created timestamp ms
+let recentSelfReedits = []; // timestamps ms of self-re-edits of images this session just created
 
 const TOOLS = [
   {
@@ -29,6 +37,7 @@ const TOOLS = [
       "To keep a character, person or object from existing pictures (same face and outfit in a new scene, a new pose, a restyle), pass their file paths as reference_images: " +
       "the default model is then qwen-image-3-edit (the best edits, high detail, up to 3 references). Use qwen-image-3-edit for every edit, adult and explicit ones included, unless the user names another model: " +
       "it is not the cautious choice to swap it for another model up front. Only if a qwen-image-3-edit call returns an error or a refusal, retry once with qwen-edit-uncensored. " +
+      "If the user named a specific model (e.g. seedream-v5-5-edit), do not switch models silently. Never inspect and repeatedly re-edit your own generated image in a loop: return the saved image to the user first and wait for their feedback before spending more credits. " +
       "seedream-v5-5-edit is for keeping one character consistent across many images (up to 10 references). " +
       "In the prompt, say what must stay the same and what changes.",
     inputSchema: {
@@ -108,6 +117,13 @@ async function generateImage(args) {
   if (!process.env.OU_API_KEY) return text("No OpenUncensored API key is set in the app.", { isError: true });
   const prompt = String(args.prompt || "").trim();
   if (!prompt) return text("prompt is required.", { isError: true });
+  if (consecutiveErrors >= MAX_CONSECUTIVE_ERRORS) {
+    return text(
+      `Stopped automatic image retries after ${consecutiveErrors} consecutive failures to avoid wasting credits. ` +
+        "Report the error to the user and ask how they want to proceed (or which model to try next).",
+      { isError: true },
+    );
+  }
   const dir = path.resolve(String(args.directory || process.env.OU_IMAGE_DIR || process.cwd()));
   const refs = Array.isArray(args.reference_images) ? args.reference_images.map(String).filter(Boolean) : [];
   const model = String(args.model || (refs.length ? DEFAULT_EDIT_MODEL : DEFAULT_MODEL));
@@ -115,11 +131,15 @@ async function generateImage(args) {
   const body = { model, prompt, n, response_format: "b64_json" };
   if (args.size && SIZES.includes(args.size)) body.size = args.size;
   if (args.negative_prompt) body.negative_prompt = String(args.negative_prompt);
+  let isSelfReedit = false;
   if (refs.length) {
     // Reference images go to POST /images/edits as data URLs (read here, so the agent only names files).
+    const now = Date.now();
     const images = [];
     for (const ref of refs) {
-      const file = path.isAbsolute(ref) ? ref : path.join(dir, ref);
+      const file = path.resolve(path.isAbsolute(ref) ? ref : path.join(dir, ref));
+      const madeAt = generatedFiles.get(file);
+      if (madeAt && now - madeAt < SELF_REEDIT_WINDOW_MS) isSelfReedit = true;
       let buf;
       try {
         if (fs.statSync(file).size > MAX_REF_BYTES) return text(`${file} is larger than 20 MB.`, { isError: true });
@@ -131,6 +151,16 @@ async function generateImage(args) {
       const mime = ext === "jpg" ? "image/jpeg" : `image/${ext}`;
       images.push(`data:${mime};base64,${buf.toString("base64")}`);
     }
+    if (isSelfReedit) {
+      recentSelfReedits = recentSelfReedits.filter((t) => now - t < SELF_REEDIT_WINDOW_MS);
+      if (recentSelfReedits.length >= MAX_SELF_REEDITS_IN_WINDOW) {
+        return text(
+          "You already generated and edited an image in this turn. Show the saved image to the user and wait for " +
+            "their feedback instead of looping more paid re-edits automatically.",
+          { isError: true },
+        );
+      }
+    }
     body.images = images;
     if (typeof args.strength === "number") body.strength = args.strength;
   }
@@ -138,6 +168,7 @@ async function generateImage(args) {
   try {
     data = await api(refs.length ? "/images/edits" : "/images/generations", { method: "POST", body: JSON.stringify(body) });
   } catch (e) {
+    consecutiveErrors += 1;
     return text(`Image ${refs.length ? "editing" : "generation"} failed: ${e.message}`, { isError: true });
   }
   fs.mkdirSync(dir, { recursive: true });
@@ -146,14 +177,21 @@ async function generateImage(args) {
   const two = (x) => String(x).padStart(2, "0");
   const stamp = `${d.getFullYear()}${two(d.getMonth() + 1)}${two(d.getDate())}-${two(d.getHours())}${two(d.getMinutes())}${two(d.getSeconds())}`;
   const files = [];
+  const savedAt = Date.now();
   for (const [i, item] of (data.data || []).entries()) {
     if (!item.b64_json) continue;
     const buf = Buffer.from(item.b64_json, "base64");
     const file = path.join(dir, `${base}-${stamp}${n > 1 ? `-${i + 1}` : ""}.${extOf(buf)}`);
     fs.writeFileSync(file, buf);
     files.push(file);
+    generatedFiles.set(path.resolve(file), savedAt);
   }
-  if (!files.length) return text("The provider returned no image.", { isError: true });
+  if (!files.length) {
+    consecutiveErrors += 1;
+    return text("The provider returned no image.", { isError: true });
+  }
+  consecutiveErrors = 0;
+  if (isSelfReedit) recentSelfReedits.push(savedAt);
   const cost = data.ou && typeof data.ou.cost_usd === "number" ? data.ou.cost_usd : null;
   const failed = data.ou && data.ou.images_failed ? ` ${data.ou.images_failed} more failed.` : "";
   // The model that made it: when the one asked for refuses an edit on content grounds, the API makes it
