@@ -5,10 +5,10 @@ import type { ModelInfo } from "./lib";
 // A searchable popover: ranked models first with their OpenUncensored Score, then everything else.
 
 function scoreTone(score: number | null) {
-  if (score === null) return "text-fg-3 bg-white/[0.04]";
+  if (score === null) return "text-fg-3 bg-tint/[0.04]";
   if (score >= 65) return "text-ok bg-ok/10";
-  if (score >= 55) return "text-[#d9b26a] bg-[#d9b26a]/10";
-  return "text-fg-2 bg-white/[0.06]";
+  if (score >= 55) return "text-warn bg-warn/10";
+  return "text-fg-2 bg-tint/[0.06]";
 }
 
 export function ModelPicker({ value, models, onChange }: { value: string; models: ModelInfo[]; onChange: (id: string) => void }) {
@@ -45,7 +45,7 @@ export function ModelPicker({ value, models, onChange }: { value: string; models
       key={m.id}
       onMouseEnter={() => setCursor(i)}
       onClick={() => pick(m.id)}
-      className={`flex w-full items-center gap-3 rounded-lg px-2.5 py-2 text-left ${i === cursor ? "bg-white/[0.07]" : ""}`}
+      className={`flex w-full items-center gap-3 rounded-lg px-2.5 py-2 text-left ${i === cursor ? "bg-tint/[0.07]" : ""}`}
     >
       <span className="w-7 shrink-0 font-mono text-[11px] text-fg-3">{m.rank ? `#${m.rank}` : ""}</span>
       <span className="min-w-0 flex-1">
@@ -63,13 +63,13 @@ export function ModelPicker({ value, models, onChange }: { value: string; models
       <button
         onClick={() => setOpen(!open)}
         title="Change model"
-        className="flex max-w-[360px] items-center gap-1.5 rounded-md px-1.5 py-0.5 text-[13px] text-fg transition-colors hover:bg-white/[0.06]"
+        className="flex max-w-[360px] items-center gap-1.5 rounded-md px-1.5 py-0.5 text-[13px] text-fg transition-colors hover:bg-tint/[0.06]"
       >
         <span className="truncate">{current?.name ?? value}</span>
         {current?.rank && <span className="shrink-0 text-fg-3">#{current.rank}</span>}
       </button>
       {open && (
-        <div className="absolute bottom-full right-0 z-20 mb-2 w-[400px] overflow-hidden rounded-xl border border-white/10 bg-ink-4 shadow-2xl shadow-black/60">
+        <div className="absolute bottom-full right-0 z-20 mb-2 w-[400px] overflow-hidden rounded-xl border border-tint/10 bg-ink-4 shadow-2xl shadow-shade">
           <div className="flex items-center gap-2 border-b border-line px-3 py-2.5">
             <Search className="h-4 w-4 text-fg-3" />
             <input

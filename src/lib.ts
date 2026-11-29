@@ -107,6 +107,9 @@ export interface UpdateState {
   message?: string;
 }
 
+// Settings > Appearance. "system" follows the OS (electron/main.cjs, nativeTheme.themeSource).
+export type Theme = "system" | "light" | "dark";
+
 declare global {
   interface Window {
     ou: {
@@ -117,6 +120,8 @@ declare global {
       redeemPromo(code: string): Promise<{ key?: string; credits_cents?: number; error?: string }>;
       previousKey(): Promise<string | null>;
       swapKey(): Promise<string | null>;
+      getTheme(): Promise<Theme>;
+      setTheme(theme: Theme): Promise<Theme>;
       getModelsCache(): Promise<ModelInfo[]>;
       setModelsCache(list: ModelInfo[]): Promise<void>;
       getConversations(): Promise<Conversation[]>;

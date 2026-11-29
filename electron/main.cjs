@@ -1,7 +1,7 @@
 // Electron main process: the window, the API key (a user-only file in the data folder), saved
 // conversations, and the coding agent, which is the open source Codex CLI pointed at the
 // OpenUncensored API (it speaks the Responses API, which the router serves at /v1/responses).
-const { app, BrowserWindow, Menu, ShareMenu, Tray, clipboard, dialog, ipcMain, nativeImage, safeStorage, session, shell } = require("electron");
+const { app, BrowserWindow, Menu, ShareMenu, Tray, clipboard, dialog, ipcMain, nativeImage, nativeTheme, safeStorage, session, shell } = require("electron");
 const { spawn } = require("node:child_process");
 const crypto = require("node:crypto");
 const fs = require("node:fs");
@@ -158,6 +158,49 @@ function writeModelsCache(list) {
     fs.renameSync(data(`${MODELS_CACHE}.tmp`), data(MODELS_CACHE));
   } catch {
     /* the next successful load writes it again */
+  }
+}
+
+// ---------------------------------------------------------------------------- appearance
+
+// Settings > Appearance: "system" (the default, follows the OS), "light" or "dark", kept in theme.json.
+// It sets nativeTheme.themeSource, which drives the page's prefers-color-scheme (the colours are tokens in
+// src/styles.css), native dialogs and menus. It is applied before the window opens, so the first frame
+// already has the right colours.
+const THEMES = new Set(["system", "light", "dark"]);
+const THEME_FILE = "theme.json";
+
+function readTheme() {
+  try {
+    const { theme } = JSON.parse(fs.readFileSync(data(THEME_FILE), "utf8"));
+    return THEMES.has(theme) ? theme : "system";
+  } catch {
+    return "system";
+  }
+}
+
+function writeTheme(theme) {
+  if (!THEMES.has(theme)) return readTheme();
+  try {
+    fs.writeFileSync(data(`${THEME_FILE}.tmp`), JSON.stringify({ theme }));
+    fs.renameSync(data(`${THEME_FILE}.tmp`), data(THEME_FILE));
+  } catch {
+    /* still applied for this session */
+  }
+  nativeTheme.themeSource = theme;
+  return theme;
+}
+
+// What the page paints under the window before it loads, and the Windows title bar buttons drawn over the
+// right end of the header (the --color-ink and --color-fg-2 tokens of the theme in use).
+const windowColors = () =>
+  nativeTheme.shouldUseDarkColors ? { background: "#181818", symbols: "#b8b8b8" } : { background: "#ffffff", symbols: "#404040" };
+
+function paintWindows() {
+  const { background, symbols } = windowColors();
+  for (const win of BrowserWindow.getAllWindows()) {
+    win.setBackgroundColor(background);
+    if (IS_WIN) win.setTitleBarOverlay({ color: background, symbolColor: symbols, height: 52 });
   }
 }
 
@@ -642,16 +685,17 @@ let mainWindow = null;
 let quitting = false; // set once the app is really quitting, so the window may close
 
 function createWindow() {
+  const { background, symbols } = windowColors();
   const win = new BrowserWindow({
     width: 1280,
     height: 840,
     minWidth: 860,
     minHeight: 560,
-    backgroundColor: "#181818",
+    backgroundColor: background,
     // Mac: traffic lights inset into the app's own 52px header. Windows: the native minimize,
     // maximize and close buttons drawn over the right end of that header (the page leaves room).
     ...(IS_WIN
-      ? { titleBarStyle: "hidden", titleBarOverlay: { color: "#181818", symbolColor: "#b8b8b8", height: 52 } }
+      ? { titleBarStyle: "hidden", titleBarOverlay: { color: background, symbolColor: symbols, height: 52 } }
       : { titleBarStyle: "hiddenInset", trafficLightPosition: { x: 16, y: 18 } }),
     webPreferences: {
       preload: path.join(__dirname, "preload.cjs"),
@@ -791,6 +835,8 @@ function registerIpc() {
     if (key) clipboard.writeText(key);
     return Boolean(key);
   });
+  ipcMain.handle("theme:get", () => readTheme());
+  ipcMain.handle("theme:set", (_e, theme) => writeTheme(theme));
   ipcMain.handle("models:cache:get", () => readModelsCache());
   ipcMain.handle("models:cache:set", (_e, list) => writeModelsCache(list));
   ipcMain.handle("conversations:get", () => readConversations());
@@ -965,6 +1011,8 @@ app.on("second-instance", () => app.isReady() && showWindow());
 app.whenReady().then(() => {
   if (!primary) return; // another copy is running; this one quits
   setMenu();
+  nativeTheme.themeSource = readTheme();
+  nativeTheme.on("updated", paintWindows); // the choice in Settings, or the OS switching while on System
   guardIpc(ipcMain, appPage.isAppSender);
   registerIpc();
   // No camera, microphone, notifications, clipboard reads, location and so on: the page asks for none of

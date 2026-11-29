@@ -21,6 +21,7 @@ import {
   startPurchase,
   suggestTitle,
   uid,
+  type Theme,
   type UpdateState,
   withAttachments,
   cachedModels,
@@ -290,7 +291,7 @@ export default function App() {
               key={c.id}
               onClick={() => setActiveId(c.id)}
               className={`group relative flex cursor-default items-center gap-2 rounded-lg px-2.5 py-2 transition-colors ${
-                c.id === activeId ? "bg-white/[0.09]" : "hover:bg-white/[0.045]"
+                c.id === activeId ? "bg-tint/[0.09]" : "hover:bg-tint/[0.045]"
               }`}
             >
               <div className="min-w-0 flex-1" onDoubleClick={() => setRenaming(c.id)}>
@@ -321,7 +322,7 @@ export default function App() {
                     togglePin(c.id);
                   }}
                   title={c.pinned ? "Unpin" : "Pin"}
-                  className={`rounded-md p-1 hover:bg-white/[0.08] hover:text-fg ${c.pinned ? "text-fg" : "text-fg-3"}`}
+                  className={`rounded-md p-1 hover:bg-tint/[0.08] hover:text-fg ${c.pinned ? "text-fg" : "text-fg-3"}`}
                 >
                   <Pin className="h-3.5 w-3.5" />
                 </button>
@@ -331,7 +332,7 @@ export default function App() {
                     setRenaming(c.id);
                   }}
                   title="Rename"
-                  className="rounded-md p-1 text-fg-3 hover:bg-white/[0.08] hover:text-fg"
+                  className="rounded-md p-1 text-fg-3 hover:bg-tint/[0.08] hover:text-fg"
                 >
                   <Pencil className="h-3.5 w-3.5" />
                 </button>
@@ -341,7 +342,7 @@ export default function App() {
                     remove(c.id);
                   }}
                   title="Delete conversation"
-                  className="rounded-md p-1 text-fg-3 hover:bg-white/[0.08] hover:text-bad"
+                  className="rounded-md p-1 text-fg-3 hover:bg-tint/[0.08] hover:text-bad"
                 >
                   <Trash className="h-3.5 w-3.5" />
                 </button>
@@ -350,25 +351,25 @@ export default function App() {
   return (
     <div className="flex h-full text-fg">
       {sidebar && (
-      <aside style={{ width }} className="relative flex shrink-0 flex-col border-r border-white/[0.06] bg-ink-2">
+      <aside style={{ width }} className="relative flex shrink-0 flex-col border-r border-tint/[0.06] bg-ink-2">
         <div className={`drag flex h-[52px] shrink-0 items-center pr-2 ${WIN ? "pl-3" : "pl-[84px]"}`}>
           <img src={logo} alt="" className="h-[18px] w-[18px] rounded-[5px]" />
           <span className="ml-2 min-w-0 flex-1 truncate text-[13px] font-semibold tracking-tight">OpenUncensored</span>
-          <button onClick={() => setSidebar(false)} title={`Hide sidebar (${MOD}\\)`} className="no-drag rounded-md p-1.5 text-fg-3 hover:bg-white/[0.07] hover:text-fg">
+          <button onClick={() => setSidebar(false)} title={`Hide sidebar (${MOD}\\)`} className="no-drag rounded-md p-1.5 text-fg-3 hover:bg-tint/[0.07] hover:text-fg">
             <Sidebar className="h-4 w-4" />
           </button>
         </div>
         <div className="flex gap-1.5 px-3 pb-3">
           <button
             onClick={() => create(false)}
-            className="no-drag flex flex-1 items-center gap-2 rounded-lg bg-white/[0.07] px-3 py-2 text-[13px] font-medium text-fg transition-colors hover:bg-white/[0.11]"
+            className="no-drag flex flex-1 items-center gap-2 rounded-lg bg-tint/[0.07] px-3 py-2 text-[13px] font-medium text-fg transition-colors hover:bg-tint/[0.11]"
           >
             <Plus className="h-4 w-4" /> New conversation
           </button>
           <button
             onClick={() => create(true)}
             title="Open a project folder"
-            className="no-drag flex w-9 items-center justify-center rounded-lg text-fg-2 transition-colors hover:bg-white/[0.07] hover:text-fg"
+            className="no-drag flex w-9 items-center justify-center rounded-lg text-fg-2 transition-colors hover:bg-tint/[0.07] hover:text-fg"
           >
             <Folder className="h-4 w-4" />
           </button>
@@ -385,7 +386,7 @@ export default function App() {
           <button
             onClick={() => window.ou.installUpdate()}
             title={`Version ${appUpdate.version} is ready`}
-            className="mx-3 -mb-1 mt-3 flex items-center gap-2 rounded-xl bg-white/[0.07] px-3 py-2.5 text-left text-[13px] font-medium text-fg transition-colors hover:bg-white/[0.11]"
+            className="mx-3 -mb-1 mt-3 flex items-center gap-2 rounded-xl bg-tint/[0.07] px-3 py-2.5 text-left text-[13px] font-medium text-fg transition-colors hover:bg-tint/[0.11]"
           >
             <span className="flex-1">Relaunch to update</span>
             <ArrowUp className="h-3.5 w-3.5 rotate-90 text-fg-2" />
@@ -393,14 +394,14 @@ export default function App() {
         )}
         <button
           onClick={() => setFeedback(true)}
-          className="mx-3 -mb-1 mt-2 flex items-center gap-2.5 rounded-xl px-3 py-2 text-left text-[13px] text-fg-2 transition-colors hover:bg-white/[0.05] hover:text-fg"
+          className="mx-3 -mb-1 mt-2 flex items-center gap-2.5 rounded-xl px-3 py-2 text-left text-[13px] text-fg-2 transition-colors hover:bg-tint/[0.05] hover:text-fg"
         >
           <Chat className="h-4 w-4 text-fg-3" />
           <span className="flex-1">Submit feedback</span>
         </button>
         <button
           onClick={() => setSettings(true)}
-          className="m-3 flex items-center gap-3 rounded-xl border border-white/[0.07] bg-white/[0.025] px-3 py-2.5 text-left transition-colors hover:bg-white/[0.05]"
+          className="m-3 flex items-center gap-3 rounded-xl border border-tint/[0.07] bg-tint/[0.025] px-3 py-2.5 text-left transition-colors hover:bg-tint/[0.05]"
         >
           <div className="min-w-0 flex-1">
             <p className="text-[11px] text-fg-3">Balance</p>
@@ -408,7 +409,7 @@ export default function App() {
           </div>
           <Gear className="h-4 w-4 text-fg-3" />
         </button>
-        <div onMouseDown={startResize} title="Drag to resize" className="absolute -right-1 top-0 z-10 h-full w-2 cursor-col-resize hover:bg-white/[0.06]" />
+        <div onMouseDown={startResize} title="Drag to resize" className="absolute -right-1 top-0 z-10 h-full w-2 cursor-col-resize hover:bg-tint/[0.06]" />
       </aside>
       )}
 
@@ -473,17 +474,17 @@ function Feedback({ model, onClose }: { model?: string; onClose: () => void }) {
     return () => window.removeEventListener("keydown", keys);
   }, [onClose, submit]);
   return (
-    <div className="fixed inset-0 z-30 flex items-center justify-center bg-black/60 backdrop-blur-[2px]" onClick={onClose}>
-      <div className="w-full max-w-[460px] rounded-2xl border border-white/10 bg-ink-2 p-6 shadow-2xl" onClick={(e) => e.stopPropagation()}>
+    <div className="fixed inset-0 z-30 flex items-center justify-center bg-scrim backdrop-blur-[2px]" onClick={onClose}>
+      <div className="w-full max-w-[460px] rounded-2xl border border-tint/10 bg-panel p-6 shadow-2xl" onClick={(e) => e.stopPropagation()}>
         <div className="flex items-center justify-between">
           <h2 className="text-[16px] font-semibold">Submit feedback</h2>
-          <button onClick={onClose} className="rounded-md p-1 text-fg-3 hover:bg-white/[0.07] hover:text-fg">
+          <button onClick={onClose} className="rounded-md p-1 text-fg-3 hover:bg-tint/[0.07] hover:text-fg">
             <X className="h-4 w-4" />
           </button>
         </div>
         {state === "sent" ? (
           <div className="mt-6 text-center">
-            <div className="mx-auto flex h-10 w-10 items-center justify-center rounded-full bg-white/[0.06]">
+            <div className="mx-auto flex h-10 w-10 items-center justify-center rounded-full bg-tint/[0.06]">
               <Check className="h-5 w-5 text-ok" />
             </div>
             <p className="mt-3 text-[14px] font-medium">Thanks, we got it.</p>
@@ -500,7 +501,7 @@ function Feedback({ model, onClose }: { model?: string; onClose: () => void }) {
                   key={k.id}
                   onClick={() => setKind(k.id)}
                   className={`rounded-full border px-3 py-1 text-[12px] transition-colors ${
-                    kind === k.id ? "border-white/25 bg-white/[0.1] text-fg" : "border-white/[0.08] text-fg-3 hover:text-fg-2"
+                    kind === k.id ? "border-tint/25 bg-tint/[0.1] text-fg" : "border-tint/[0.08] text-fg-3 hover:text-fg-2"
                   }`}
                 >
                   {k.label}
@@ -520,13 +521,13 @@ function Feedback({ model, onClose }: { model?: string; onClose: () => void }) {
                     ? "Which model should we add?"
                     : "What should we add or change?"
               }
-              className="mt-3 w-full resize-none rounded-xl border border-white/[0.08] bg-white/[0.03] px-3 py-2.5 text-[13.5px] leading-relaxed outline-none placeholder:text-fg-3 focus:border-white/20"
+              className="mt-3 w-full resize-none rounded-xl border border-tint/[0.08] bg-tint/[0.03] px-3 py-2.5 text-[13.5px] leading-relaxed outline-none placeholder:text-fg-3 focus:border-focus"
             />
             <input
               value={contact}
               onChange={(e) => setContact(e.target.value)}
               placeholder="Your email, if you want a reply (optional)"
-              className="mt-2 w-full rounded-xl border border-white/[0.08] bg-white/[0.03] px-3 py-2 text-[13px] outline-none placeholder:text-fg-3 focus:border-white/20"
+              className="mt-2 w-full rounded-xl border border-tint/[0.08] bg-tint/[0.03] px-3 py-2 text-[13px] outline-none placeholder:text-fg-3 focus:border-focus"
             />
             {error && <p className="mt-2 text-[12px] text-bad">{error}</p>}
             <div className="mt-4 flex justify-end">
@@ -560,13 +561,13 @@ function ShareButton({ convo, onConversation }: { convo: Conversation; onConvers
       }, 1600);
     } else setOpen(false);
   };
-  const item = "flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-[12.5px] transition-colors hover:bg-white/[0.06] disabled:opacity-40 disabled:hover:bg-transparent";
+  const item = "flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-[12.5px] transition-colors hover:bg-tint/[0.06] disabled:opacity-40 disabled:hover:bg-transparent";
   return (
     <div className="no-drag relative">
       <button
         onClick={() => setOpen((o) => !o)}
         title="Share"
-        className="flex items-center gap-1.5 rounded-md bg-orange px-2.5 py-1 text-white transition-colors hover:bg-[#e2876a]"
+        className="flex items-center gap-1.5 rounded-md bg-orange px-2.5 py-1 text-white transition-colors hover:bg-orange-2"
       >
         <Share className="h-3.5 w-3.5" />
         Share
@@ -574,7 +575,7 @@ function ShareButton({ convo, onConversation }: { convo: Conversation; onConvers
       {open && (
         <>
           <div className="fixed inset-0 z-20" onClick={() => setOpen(false)} />
-          <div className="absolute right-0 top-full z-30 mt-1.5 w-[248px] rounded-xl border border-white/10 bg-ink-2 p-1.5 shadow-2xl">
+          <div className="absolute right-0 top-full z-30 mt-1.5 w-[248px] rounded-xl border border-tint/10 bg-panel p-1.5 shadow-2xl">
             <button
               className={item}
               disabled={convo.turns.length === 0}
@@ -589,7 +590,7 @@ function ShareButton({ convo, onConversation }: { convo: Conversation; onConvers
                 <span className="block text-[11px] text-fg-3">{convo.shared ? "Your public link" : "Get a read-only link"}</span>
               </span>
             </button>
-            <div className="mx-2.5 my-1.5 border-t border-white/[0.06]" />
+            <div className="mx-2.5 my-1.5 border-t border-tint/[0.06]" />
             <p className="px-2.5 pb-1 pt-0.5 text-[10.5px] font-medium uppercase tracking-[0.08em] text-fg-3">Share the app</p>
             {!WIN && (
               <button className={item} onClick={() => void shareApp("sheet")}>
@@ -657,11 +658,11 @@ function ShareDialog({ convo, update, onClose }: { convo: Conversation; update: 
       update(convo.id, (c) => ({ ...c, shared: undefined }));
     });
   return (
-    <div className="fixed inset-0 z-30 flex items-center justify-center bg-black/60 backdrop-blur-[2px]" onClick={onClose}>
-      <div className="w-full max-w-[460px] rounded-2xl border border-white/10 bg-ink-2 p-6 shadow-2xl" onClick={(e) => e.stopPropagation()}>
+    <div className="fixed inset-0 z-30 flex items-center justify-center bg-scrim backdrop-blur-[2px]" onClick={onClose}>
+      <div className="w-full max-w-[460px] rounded-2xl border border-tint/10 bg-panel p-6 shadow-2xl" onClick={(e) => e.stopPropagation()}>
         <div className="flex items-center justify-between">
           <h2 className="text-[16px] font-semibold">Share this conversation</h2>
-          <button onClick={onClose} className="rounded-md p-1 text-fg-3 hover:bg-white/[0.07] hover:text-fg">
+          <button onClick={onClose} className="rounded-md p-1 text-fg-3 hover:bg-tint/[0.07] hover:text-fg">
             <X className="h-4 w-4" />
           </button>
         </div>
@@ -671,7 +672,7 @@ function ShareDialog({ convo, update, onClose }: { convo: Conversation; update: 
         </p>
         {shared ? (
           <>
-            <div className="mt-4 flex items-center gap-2 rounded-xl border border-white/[0.08] bg-white/[0.03] py-1.5 pl-3 pr-1.5">
+            <div className="mt-4 flex items-center gap-2 rounded-xl border border-tint/[0.08] bg-tint/[0.03] py-1.5 pl-3 pr-1.5">
               <span className="min-w-0 flex-1 truncate font-mono text-[12px] text-fg-2">{shared.url}</span>
               <button onClick={() => void copy(shared.url)} className="flex shrink-0 items-center gap-1.5 rounded-lg bg-fg px-3 py-1.5 text-[12px] font-medium text-ink hover:opacity-90">
                 {copied && <Check className="h-3.5 w-3.5" />}
@@ -680,15 +681,15 @@ function ShareDialog({ convo, update, onClose }: { convo: Conversation; update: 
             </div>
             {newer > 0 && <p className="mt-2 text-[12px] text-fg-3">{newer} new {newer === 1 ? "message is" : "messages are"} not in the link yet.</p>}
             <div className="mt-4 flex flex-wrap items-center gap-2">
-              <button onClick={() => void window.ou.openUrl(shared.url)} className="rounded-xl border border-white/[0.1] px-3 py-1.5 text-[12.5px] text-fg-2 hover:text-fg">
+              <button onClick={() => void window.ou.openUrl(shared.url)} className="rounded-xl border border-tint/[0.1] px-3 py-1.5 text-[12.5px] text-fg-2 hover:text-fg">
                 Open
               </button>
               {newer > 0 && (
-                <button onClick={() => void publish()} className="rounded-xl border border-white/[0.1] px-3 py-1.5 text-[12.5px] text-fg-2 hover:text-fg">
+                <button onClick={() => void publish()} className="rounded-xl border border-tint/[0.1] px-3 py-1.5 text-[12.5px] text-fg-2 hover:text-fg">
                   Update link
                 </button>
               )}
-              <button onClick={() => void unpublish()} className="ml-auto rounded-xl px-3 py-1.5 text-[12.5px] text-bad hover:bg-white/[0.05]">
+              <button onClick={() => void unpublish()} className="ml-auto rounded-xl px-3 py-1.5 text-[12.5px] text-bad hover:bg-tint/[0.05]">
                 Delete link
               </button>
             </div>
@@ -722,13 +723,13 @@ function SidebarToggle({ open, onOpen }: { open: boolean; onOpen: () => void }) 
   if (open) return null;
   return (
     <>
-      <button onClick={onOpen} title={`Show sidebar (${MOD}\\)`} className={`no-drag rounded-md p-1.5 text-fg-3 hover:bg-white/[0.07] hover:text-fg ${WIN ? "ml-1" : "ml-[72px]"}`}>
+      <button onClick={onOpen} title={`Show sidebar (${MOD}\\)`} className={`no-drag rounded-md p-1.5 text-fg-3 hover:bg-tint/[0.07] hover:text-fg ${WIN ? "ml-1" : "ml-[72px]"}`}>
         <Sidebar className="h-4 w-4" />
       </button>
       {ready && (
         <button
           onClick={() => window.ou.installUpdate()}
-          className="no-drag ml-1 shrink-0 rounded-full bg-white/[0.08] px-2.5 py-1 text-[11.5px] font-medium text-fg hover:bg-white/[0.13]"
+          className="no-drag ml-1 shrink-0 rounded-full bg-tint/[0.08] px-2.5 py-1 text-[11.5px] font-medium text-fg hover:bg-tint/[0.13]"
         >
           Relaunch to update
         </button>
@@ -751,7 +752,7 @@ function TitleInput({ value, onDone }: { value: string; onDone: (t: string | nul
         if (e.key === "Enter") onDone(text.trim() || null);
         if (e.key === "Escape") onDone(null);
       }}
-      className="no-drag w-full rounded-md border border-white/20 bg-ink px-1.5 py-0.5 text-[13px] text-fg outline-none"
+      className="no-drag w-full rounded-md border border-tint/20 bg-ink px-1.5 py-0.5 text-[13px] text-fg outline-none"
     />
   );
 }
@@ -767,10 +768,10 @@ function Home({ onNew, bar }: { onNew: (pick: boolean) => void; bar: React.React
           Ask anything, generate and edit images, or open a project and let the agent read, write and run code for you.
         </p>
         <div className="mt-7 flex gap-2.5">
-          <button onClick={() => onNew(false)} className="flex items-center gap-2 rounded-lg bg-fg px-4 py-2.5 text-[13px] font-medium text-ink transition-colors hover:bg-white">
+          <button onClick={() => onNew(false)} className="flex items-center gap-2 rounded-lg bg-fg px-4 py-2.5 text-[13px] font-medium text-ink transition-colors hover:bg-tint">
             <Plus className="h-4 w-4" /> New conversation
           </button>
-          <button onClick={() => onNew(true)} className="flex items-center gap-2 rounded-lg border border-white/10 px-4 py-2.5 text-[13px] text-fg transition-colors hover:bg-white/[0.05]">
+          <button onClick={() => onNew(true)} className="flex items-center gap-2 rounded-lg border border-tint/10 px-4 py-2.5 text-[13px] text-fg transition-colors hover:bg-tint/[0.05]">
             <Folder className="h-4 w-4" /> Open project
           </button>
         </div>
@@ -922,7 +923,7 @@ function Composer({
     <div className="px-6 pb-4 pt-2">
       <div className="mx-auto max-w-[760px]">
         <div
-          className={`rounded-[16px] border transition-colors ${dragging ? "border-white/40 bg-[#383838]" : "border-[#404040] bg-[#303030] focus-within:border-[#4a4a4a]"}`}
+          className={`rounded-[16px] border transition-colors ${dragging ? "border-tint/40 bg-field-drop" : "border-field-line bg-ink-4 focus-within:border-field-focus"}`}
         >
         {dragging && <div className="px-4 pt-3 text-[13px] text-fg-2">Drop images or files to attach them</div>}
         {dropNote && !dragging && <div className="px-4 pt-3 text-[12.5px] text-bad">{dropNote}</div>}
@@ -931,7 +932,7 @@ function Composer({
             {attached.map((a) => (
               <div key={a.file} className="relative">
                 {a.image ? (
-                  <button onClick={() => window.ou.openImage(a.file)} title={a.file} className="block overflow-hidden rounded-lg border border-white/10 hover:border-white/25">
+                  <button onClick={() => window.ou.openImage(a.file)} title={a.file} className="block overflow-hidden rounded-lg border border-tint/10 hover:border-tint/25">
                     <img src={a.src} alt="" className="block h-16 w-16 object-cover" />
                   </button>
                 ) : (
@@ -940,7 +941,7 @@ function Composer({
                 <button
                   onClick={() => setAttached((prev) => prev.filter((p) => p.file !== a.file))}
                   title="Remove"
-                  className="absolute -right-1.5 -top-1.5 flex h-5 w-5 items-center justify-center rounded-full border border-white/20 bg-[#1f1f1f] text-fg-2 transition-colors hover:text-fg"
+                  className="absolute -right-1.5 -top-1.5 flex h-5 w-5 items-center justify-center rounded-full border border-tint/20 bg-ink-2 text-fg-2 transition-colors hover:text-fg"
                 >
                   <X className="h-3 w-3" />
                 </button>
@@ -952,7 +953,7 @@ function Composer({
           <button
             onClick={attach}
             title="Attach files or images (you can also paste or drop them)"
-            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-fg transition-colors hover:bg-white/[0.08]"
+            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-fg transition-colors hover:bg-tint/[0.08]"
           >
             <Plus className="h-4 w-4" />
           </button>
@@ -969,10 +970,10 @@ function Composer({
             }}
             rows={1}
             placeholder="Ask anything, or describe a task"
-            className="block max-h-[220px] min-h-[32px] flex-1 resize-none bg-transparent py-[6px] text-[14.5px] leading-[20px] text-fg outline-none placeholder:text-[#878787]"
+            className="block max-h-[220px] min-h-[32px] flex-1 resize-none bg-transparent py-[6px] text-[14.5px] leading-[20px] text-fg outline-none placeholder:text-fg-3"
           />
           {busy ? (
-            <button onClick={onStop} title="Stop" className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-white/10 text-fg transition-colors hover:bg-white/20">
+            <button onClick={onStop} title="Stop" className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-tint/10 text-fg transition-colors hover:bg-tint/20">
               <Square className="h-6 w-6" />
             </button>
           ) : (
@@ -980,7 +981,7 @@ function Composer({
               onClick={send}
               disabled={!draft.trim() && !attached.length}
               title="Send (↵)"
-              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-orange text-white transition-colors hover:bg-[#e2876a] disabled:bg-transparent disabled:text-fg-3"
+              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-orange text-white transition-colors hover:bg-orange-2 disabled:bg-transparent disabled:text-fg-3"
             >
               <ArrowUp className="h-4 w-4" />
             </button>
@@ -1314,7 +1315,7 @@ function AgentView({
 
   return (
     <>
-      <header className={`drag flex h-[52px] shrink-0 items-center gap-3 border-b border-white/[0.06] pl-3 ${WIN ? "pr-[150px]" : "pr-6"}`}>
+      <header className={`drag flex h-[52px] shrink-0 items-center gap-3 border-b border-tint/[0.06] pl-3 ${WIN ? "pr-[150px]" : "pr-6"}`}>
         {bar}
         <div className="min-w-0 flex-1 pl-3">
           {editingTitle ? (
@@ -1331,7 +1332,7 @@ function AgentView({
             <button
               onClick={() => setEditingTitle(true)}
               title="Rename"
-              className="no-drag group flex max-w-full items-center gap-1.5 rounded-md px-1.5 py-0.5 hover:bg-white/[0.05]"
+              className="no-drag group flex max-w-full items-center gap-1.5 rounded-md px-1.5 py-0.5 hover:bg-tint/[0.05]"
             >
               <span className="truncate text-[13.5px] font-medium">{convo.title}</span>
               <Pencil className="h-3 w-3 shrink-0 text-fg-3 opacity-0 group-hover:opacity-100" />
@@ -1339,7 +1340,7 @@ function AgentView({
           )}
         </div>
         <ShareButton convo={convo} onConversation={() => setSharing(true)} />
-        <span title={convo.folder} className="no-drag flex max-w-[260px] items-center gap-1.5 rounded-md bg-white/[0.05] px-2 py-1 text-[11.5px] text-fg-2">
+        <span title={convo.folder} className="no-drag flex max-w-[260px] items-center gap-1.5 rounded-md bg-tint/[0.05] px-2 py-1 text-[11.5px] text-fg-2">
           <Folder className="h-3.5 w-3.5 shrink-0" />
           <span className="truncate">{folderName(convo.folder)}</span>
         </span>
@@ -1357,7 +1358,7 @@ function AgentView({
           {convo.branchedFrom && (
             <button
               onClick={() => onOpen(convo.branchedFrom!.id)}
-              className="self-center rounded-full bg-white/[0.05] px-3 py-1 text-[11.5px] text-fg-3 transition-colors hover:text-fg"
+              className="self-center rounded-full bg-tint/[0.05] px-3 py-1 text-[11.5px] text-fg-3 transition-colors hover:text-fg"
             >
               Branched from {convo.branchedFrom.title}
             </button>
@@ -1443,8 +1444,8 @@ const AgentItemView = memo(function AgentItemView({ item }: { item: AgentItem })
     case "command": {
       const ok = !item.running && !item.exitCode;
       return (
-        <div className="overflow-hidden rounded-lg border border-white/[0.07] bg-white/[0.02]">
-          <button onClick={() => setOpen(!open)} className="flex w-full items-center gap-2.5 px-3 py-2 text-left hover:bg-white/[0.03]">
+        <div className="overflow-hidden rounded-lg border border-tint/[0.07] bg-tint/[0.02]">
+          <button onClick={() => setOpen(!open)} className="flex w-full items-center gap-2.5 px-3 py-2 text-left hover:bg-tint/[0.03]">
             <span className={item.running ? "text-blue" : ok ? "text-ok" : "text-bad"}>
               {item.running ? <Spinner /> : ok ? <Check className="h-3.5 w-3.5" /> : <X className="h-3.5 w-3.5" />}
             </span>
@@ -1453,7 +1454,7 @@ const AgentItemView = memo(function AgentItemView({ item }: { item: AgentItem })
             {item.output && <ChevronRight className={`h-3 w-3 shrink-0 text-fg-3 transition-transform ${open ? "rotate-90" : ""}`} />}
           </button>
           {open && item.output && (
-            <pre className="max-h-72 overflow-auto border-t border-white/[0.06] bg-black/30 px-3.5 py-2.5 font-mono text-[11.5px] leading-relaxed text-fg-2">{item.output}</pre>
+            <pre className="max-h-72 overflow-auto border-t border-tint/[0.06] bg-well px-3.5 py-2.5 font-mono text-[11.5px] leading-relaxed text-fg-2">{item.output}</pre>
           )}
         </div>
       );
@@ -1464,7 +1465,7 @@ const AgentItemView = memo(function AgentItemView({ item }: { item: AgentItem })
           {item.summary.split("\n").map((line) => {
             const [kind, path] = line.split("\t");
             return (
-              <span key={line} className="flex items-center gap-1.5 rounded-md border border-white/[0.07] bg-white/[0.03] px-2 py-1 font-mono text-[11.5px] text-fg-2">
+              <span key={line} className="flex items-center gap-1.5 rounded-md border border-tint/[0.07] bg-tint/[0.03] px-2 py-1 font-mono text-[11.5px] text-fg-2">
                 <File className="h-3.5 w-3.5 text-fg-3" />
                 <span className="text-fg-3">{kind === "add" ? "Created" : kind === "delete" ? "Deleted" : "Edited"}</span>
                 {path?.split("/").pop()}
@@ -1534,7 +1535,7 @@ function UserMessage({ text }: { text: string }) {
         </div>
       )}
       {m.text && (
-        <div className="max-w-[85%] whitespace-pre-wrap break-words rounded-2xl rounded-br-md bg-white/[0.08] px-4 py-2.5 text-[14.5px] leading-relaxed">
+        <div className="max-w-[85%] whitespace-pre-wrap break-words rounded-2xl rounded-br-md bg-tint/[0.08] px-4 py-2.5 text-[14.5px] leading-relaxed">
           {m.text}
         </div>
       )}
@@ -1548,7 +1549,7 @@ function FileChip({ file }: { file: string }) {
     <button
       onClick={() => window.ou.showFile(file)}
       title={file}
-      className="flex max-w-[260px] items-center gap-2 rounded-lg border border-white/10 bg-white/[0.04] px-3 py-2 text-[12.5px] text-fg-2 transition-colors hover:border-white/25 hover:text-fg"
+      className="flex max-w-[260px] items-center gap-2 rounded-lg border border-tint/10 bg-tint/[0.04] px-3 py-2 text-[12.5px] text-fg-2 transition-colors hover:border-tint/25 hover:text-fg"
     >
       <File className="h-3.5 w-3.5 shrink-0" />
       <span className="truncate">{baseName(file)}</span>
@@ -1567,9 +1568,9 @@ function LocalImage({ file, small = false }: { file: string; small?: boolean }) 
       live = false;
     };
   }, [file]);
-  if (src === null) return <span className="rounded-md bg-white/[0.04] px-2 py-1 font-mono text-[11.5px] text-fg-3">{file.split(/[\\/]/).pop()} (moved or deleted)</span>;
+  if (src === null) return <span className="rounded-md bg-tint/[0.04] px-2 py-1 font-mono text-[11.5px] text-fg-3">{file.split(/[\\/]/).pop()} (moved or deleted)</span>;
   return (
-    <button onClick={() => window.ou.openImage(file)} title={file} className="overflow-hidden rounded-xl border border-white/[0.07] bg-white/[0.03] hover:border-white/20">
+    <button onClick={() => window.ou.openImage(file)} title={file} className="overflow-hidden rounded-xl border border-tint/[0.07] bg-tint/[0.03] hover:border-tint/20">
       {src ? (
         <img src={src} alt="" className={`block object-contain ${small ? "max-h-[180px] max-w-[240px]" : "max-h-[360px] max-w-[360px]"}`} />
       ) : (
@@ -1601,10 +1602,10 @@ function LocalVideo({ file }: { file: string }) {
       if (url) URL.revokeObjectURL(url);
     };
   }, [file]);
-  if (src === null) return <span className="rounded-md bg-white/[0.04] px-2 py-1 font-mono text-[11.5px] text-fg-3">{baseName(file)} (moved or deleted)</span>;
+  if (src === null) return <span className="rounded-md bg-tint/[0.04] px-2 py-1 font-mono text-[11.5px] text-fg-3">{baseName(file)} (moved or deleted)</span>;
   return (
     <div className="flex flex-col items-start gap-1.5">
-      <div className="overflow-hidden rounded-xl border border-white/[0.07] bg-black/40">
+      <div className="overflow-hidden rounded-xl border border-tint/[0.07] bg-well">
         {src ? (
           <video src={src} controls playsInline preload="metadata" className="block max-h-[360px] max-w-[480px]" />
         ) : (
@@ -1656,7 +1657,7 @@ function Purchase({ topUpKey, onKey, onDone }: { topUpKey?: string; onKey?: (k: 
             key={c}
             disabled={state === "waiting"}
             onClick={() => buy(c)}
-            className="rounded-lg border border-white/10 py-2.5 text-[14px] font-medium tabular-nums text-fg transition-colors hover:border-white/20 hover:bg-white/[0.05] disabled:opacity-40"
+            className="rounded-lg border border-tint/10 py-2.5 text-[14px] font-medium tabular-nums text-fg transition-colors hover:border-tint/20 hover:bg-tint/[0.05] disabled:opacity-40"
           >
             ${c / 100}
           </button>
@@ -1703,7 +1704,7 @@ function PromoCode({ onKey }: { onKey: (k: string) => void }) {
           onKeyDown={(e) => e.key === "Enter" && redeem()}
           placeholder="OU-XXXX-XXXX"
           spellCheck={false}
-          className="min-w-0 flex-1 rounded-lg border border-white/10 bg-ink px-3 py-2 font-mono text-[12px] uppercase outline-none transition-colors focus:border-white/25"
+          className="min-w-0 flex-1 rounded-lg border border-tint/10 bg-ink px-3 py-2 font-mono text-[12px] uppercase outline-none transition-colors focus:border-focus"
         />
         <button
           disabled={!valid || state === "busy"}
@@ -1729,12 +1730,12 @@ function KeySetup({ onKey }: { onKey: (k: string) => void }) {
         <div className="w-full max-w-[400px]">
           <img src={logo} alt="" className="h-11 w-11 rounded-xl" />
           <h1 className="mt-5 text-[26px] font-semibold tracking-tight">OpenUncensored</h1>
-          <div className="mt-7 rounded-2xl border border-white/[0.08] bg-ink-3 p-5">
+          <div className="mt-7 rounded-2xl border border-tint/[0.08] bg-ink-3 p-5">
             <p className="text-[13.5px] font-medium">Get started with credits</p>
             <p className="mb-3.5 mt-1 text-[12.5px] text-fg-3">Pay by card in your browser. Your key arrives here automatically.</p>
             <Purchase onKey={onKey} />
           </div>
-          <div className="mt-3 rounded-2xl border border-white/[0.08] bg-ink-3 p-5">
+          <div className="mt-3 rounded-2xl border border-tint/[0.08] bg-ink-3 p-5">
             <p className="text-[13.5px] font-medium">Already have a key?</p>
             <div className="mt-3 flex gap-2">
               <input
@@ -1743,7 +1744,7 @@ function KeySetup({ onKey }: { onKey: (k: string) => void }) {
                 onKeyDown={(e) => e.key === "Enter" && valid && onKey(value.trim())}
                 placeholder="ou-cus_…"
                 spellCheck={false}
-                className="min-w-0 flex-1 rounded-lg border border-white/10 bg-ink px-3 py-2 font-mono text-[12px] outline-none transition-colors focus:border-white/25"
+                className="min-w-0 flex-1 rounded-lg border border-tint/10 bg-ink px-3 py-2 font-mono text-[12px] outline-none transition-colors focus:border-focus"
               />
               <button
                 disabled={!valid}
@@ -1755,12 +1756,12 @@ function KeySetup({ onKey }: { onKey: (k: string) => void }) {
             </div>
             <button
               onClick={() => window.ou.openUrl(RECOVER_URL)}
-              className="mt-3 block text-left text-[12px] text-fg-3 underline decoration-white/20 underline-offset-4 transition-colors hover:text-fg hover:decoration-white/60"
+              className="mt-3 block text-left text-[12px] text-fg-3 underline decoration-tint/20 underline-offset-4 transition-colors hover:text-fg hover:decoration-tint/60"
             >
               Lost your key? Get a new one by email, with the same credits
             </button>
           </div>
-          <div className="mt-3 rounded-2xl border border-white/[0.08] bg-ink-3 p-5">
+          <div className="mt-3 rounded-2xl border border-tint/[0.08] bg-ink-3 p-5">
             <p className="text-[13.5px] font-medium">Have a promo code?</p>
             <div className="mt-3">
               <PromoCode onKey={onKey} />
@@ -1819,15 +1820,15 @@ function Settings({
   }, [onClose, confirmRemove]);
   const device = WIN ? "PC" : "Mac";
   return (
-    <div className="fixed inset-0 z-30 flex items-center justify-center bg-black/60 backdrop-blur-[2px]" onClick={onClose}>
-      <div className="w-full max-w-[420px] rounded-2xl border border-white/10 bg-ink-2 p-6 shadow-2xl" onClick={(e) => e.stopPropagation()}>
+    <div className="fixed inset-0 z-30 flex items-center justify-center bg-scrim backdrop-blur-[2px]" onClick={onClose}>
+      <div className="w-full max-w-[420px] rounded-2xl border border-tint/10 bg-panel p-6 shadow-2xl" onClick={(e) => e.stopPropagation()}>
         <div className="flex items-center justify-between">
           <h2 className="text-[16px] font-semibold">Settings</h2>
-          <button onClick={onClose} className="rounded-md p-1 text-fg-3 hover:bg-white/[0.07] hover:text-fg">
+          <button onClick={onClose} className="rounded-md p-1 text-fg-3 hover:bg-tint/[0.07] hover:text-fg">
             <X className="h-4 w-4" />
           </button>
         </div>
-        <div className="mt-5 rounded-xl bg-white/[0.03] p-4">
+        <div className="mt-5 rounded-xl bg-tint/[0.03] p-4">
           <p className="text-[12px] text-fg-3">Balance</p>
           <p className="mt-0.5 text-[28px] font-semibold tabular-nums tracking-tight">{typeof credit === "number" ? `$${credit.toFixed(2)}` : "–"}</p>
           <div className="mt-1 flex items-center justify-between gap-3">
@@ -1836,7 +1837,7 @@ function Settings({
             </p>
             <button
               onClick={copy}
-              className="shrink-0 rounded-md border border-white/10 px-2 py-1 text-[11.5px] text-fg-2 transition-colors hover:border-white/25 hover:text-fg"
+              className="shrink-0 rounded-md border border-tint/10 px-2 py-1 text-[11.5px] text-fg-2 transition-colors hover:border-tint/25 hover:text-fg"
             >
               {copied ? "Copied" : "Copy key"}
             </button>
@@ -1852,7 +1853,7 @@ function Settings({
             <p className="text-[11.5px] text-fg-3">Also saved: key ending …{previous}</p>
             <button
               onClick={swap}
-              className="shrink-0 rounded-md border border-white/10 px-2 py-1 text-[11.5px] text-fg-2 transition-colors hover:border-white/25 hover:text-fg"
+              className="shrink-0 rounded-md border border-tint/10 px-2 py-1 text-[11.5px] text-fg-2 transition-colors hover:border-tint/25 hover:text-fg"
             >
               Switch to it
             </button>
@@ -1862,6 +1863,8 @@ function Settings({
         {promo ? <Purchase onKey={onKey} onDone={onRefresh} /> : <Purchase topUpKey={apiKey} onDone={onRefresh} />}
         <p className="mb-2.5 mt-5 text-[13px] font-medium">Promo code</p>
         <PromoCode onKey={onKey} />
+        <p id="appearance-label" className="mb-2.5 mt-5 text-[13px] font-medium">Appearance</p>
+        <ThemePicker />
         {confirmRemove ? (
           <div className="mt-6 rounded-xl border border-bad/30 bg-bad/[0.06] p-4">
             <p className="text-[13px] font-medium">Remove your key from this {device}?</p>
@@ -1889,7 +1892,7 @@ function Settings({
             </div>
           </div>
         ) : null}
-        <div className="mt-6 flex items-center justify-between border-t border-white/[0.06] pt-4">
+        <div className="mt-6 flex items-center justify-between border-t border-tint/[0.06] pt-4">
           {confirmRemove ? (
             <span />
           ) : (
@@ -1900,6 +1903,41 @@ function Settings({
           <UpdateLine />
         </div>
       </div>
+    </div>
+  );
+}
+
+// Settings > Appearance: System (the default, follows the OS), Light or Dark. The main process saves the
+// choice and applies it to the whole window at once (electron/main.cjs, theme:set).
+const THEMES: { id: Theme; label: string }[] = [
+  { id: "system", label: "System" },
+  { id: "light", label: "Light" },
+  { id: "dark", label: "Dark" },
+];
+function ThemePicker() {
+  const [theme, setTheme] = useState<Theme | null>(null);
+  useEffect(() => {
+    window.ou.getTheme().then(setTheme);
+  }, []);
+  const pick = (t: Theme) => {
+    setTheme(t);
+    void window.ou.setTheme(t).then(setTheme);
+  };
+  return (
+    <div role="radiogroup" aria-labelledby="appearance-label" className="grid grid-cols-3 gap-1 rounded-lg border border-tint/[0.08] p-1">
+      {THEMES.map((t) => (
+        <button
+          key={t.id}
+          role="radio"
+          aria-checked={theme === t.id}
+          onClick={() => pick(t.id)}
+          className={`rounded-md py-1.5 text-[12.5px] transition-colors ${
+            theme === t.id ? "bg-tint/[0.1] font-medium text-fg" : "text-fg-2 hover:bg-tint/[0.04] hover:text-fg"
+          }`}
+        >
+          {t.label}
+        </button>
+      ))}
     </div>
   );
 }

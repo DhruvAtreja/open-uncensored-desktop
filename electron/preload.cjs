@@ -9,6 +9,8 @@ contextBridge.exposeInMainWorld("ou", {
   redeemPromo: (code) => ipcRenderer.invoke("promo:redeem", code),
   previousKey: () => ipcRenderer.invoke("key:previous"),
   swapKey: () => ipcRenderer.invoke("key:swap"),
+  getTheme: () => ipcRenderer.invoke("theme:get"),
+  setTheme: (theme) => ipcRenderer.invoke("theme:set", theme), // "system" | "light" | "dark"
   getModelsCache: () => ipcRenderer.invoke("models:cache:get"),
   setModelsCache: (list) => ipcRenderer.invoke("models:cache:set", list),
   getConversations: () => ipcRenderer.invoke("conversations:get"),

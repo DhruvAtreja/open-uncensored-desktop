@@ -1,19 +1,75 @@
 @import "tailwindcss";
 
 @theme {
-  /* Neutral dark theme matching Claude's desktop app (sampled from it). */
+  /* Every colour in the app is one of these tokens. The values here are the dark theme (neutral dark,
+     matching Claude's desktop app, sampled from it); the light theme below swaps the values, never the
+     class names. The window follows Settings > Appearance (System, Light or Dark): the main process sets
+     Electron's nativeTheme.themeSource, which drives prefers-color-scheme here. */
   --color-ink: #181818; /* main pane */
   --color-ink-2: #202224; /* sidebar */
   --color-ink-3: #262626; /* message bubbles, code, cards */
   --color-ink-4: #303030; /* composer, raised controls */
+  --color-panel: #202224; /* dialogs and menus */
   --color-line: rgb(255 255 255 / 0.09);
   --color-fg: #e5e5e5;
   --color-fg-2: #b0b0b0;
   --color-fg-3: #8e8e8e;
-  --color-orange: #d97757;
+  --color-orange: #d97757; /* accent buttons, white text on top */
+  --color-orange-2: #e2876a; /* their hover */
   --color-blue: #7aa7e0;
   --color-ok: #6fbf8e;
   --color-bad: #e06c75;
+  --color-warn: #d9b26a;
+  /* Tint: the colour of hovers, selections and hairlines, always used with an alpha (bg-tint/[0.07]).
+     White over the dark surfaces, black over the light ones. */
+  --color-tint: #ffffff;
+  --color-field-line: #404040; /* message box border */
+  --color-field-focus: #4a4a4a; /* message box border while typing */
+  --color-field-drop: #383838; /* message box while files are dragged over it */
+  --color-focus: rgb(255 255 255 / 0.25); /* text field border when focused */
+  --color-ring: #7aa7e0; /* keyboard focus outline */
+  --color-scrim: rgb(0 0 0 / 0.6); /* behind dialogs */
+  --color-shade: rgb(0 0 0 / 0.6); /* popover shadow */
+  --color-well: rgb(0 0 0 / 0.3); /* command output, video letterbox */
+  --color-pre: #181818; /* code blocks in replies */
+}
+
+/* Light theme: same tokens, light values. Text colours keep at least 4.5:1 on every surface they sit on
+   (fg-3 on the selected sidebar row is the tightest, 4.7:1); the accent button's white label 4.8:1; the
+   focused text field border 3.3:1 and the keyboard ring 5.5:1. The message box, which has focus most of
+   the time, keeps a softer border (2.5:1) and shows focus with its caret. */
+@media (prefers-color-scheme: light) {
+  :root {
+    --color-ink: #ffffff;
+    --color-ink-2: #f7f7f7;
+    --color-ink-3: #f3f3f3;
+    --color-ink-4: #ffffff;
+    --color-panel: #ffffff;
+    --color-line: rgb(0 0 0 / 0.1);
+    --color-fg: #1a1a1a;
+    --color-fg-2: #404040;
+    --color-fg-3: #616161;
+    --color-orange: #b95533;
+    --color-orange-2: #a54a2b;
+    --color-blue: #2160c4;
+    --color-ok: #1a7444;
+    --color-bad: #c42f3a;
+    --color-warn: #8a5d00;
+    --color-tint: #000000;
+    --color-field-line: #d4d4d4;
+    --color-field-focus: #a3a3a3;
+    --color-field-drop: #f3f3f3;
+    --color-focus: rgb(0 0 0 / 0.45);
+    --color-ring: #2160c4;
+    --color-scrim: rgb(0 0 0 / 0.28);
+    --color-shade: rgb(0 0 0 / 0.18);
+    --color-well: rgb(0 0 0 / 0.035);
+    --color-pre: #f7f7f7;
+  }
+}
+
+:root {
+  color-scheme: light dark; /* scrollbars, video controls and form controls follow the theme */
 }
 
 html,
@@ -57,13 +113,13 @@ body {
 .md code {
   font-family: "SF Mono", ui-monospace, Menlo, Monaco, monospace;
   font-size: 0.88em;
-  background: rgb(255 255 255 / 0.07);
+  background: color-mix(in oklab, var(--color-tint) 7%, transparent);
   border-radius: 5px;
   padding: 0.1em 0.35em;
 }
 .md pre {
   overflow-x: auto;
-  background: var(--color-ink);
+  background: var(--color-pre);
   border: 1px solid var(--color-line);
   border-radius: 10px;
   padding: 12px 14px;
@@ -89,11 +145,20 @@ body {
 }
 
 ::selection {
-  background: rgb(122 167 224 / 0.35);
+  background: color-mix(in oklab, var(--color-blue) 35%, transparent);
+}
+/* Keyboard focus (Tab), never on mouse clicks. Text fields show focus with their border instead. */
+:focus-visible {
+  outline: 2px solid var(--color-ring);
+  outline-offset: 1px;
+}
+input:focus-visible,
+textarea:focus-visible {
+  outline: none;
 }
 * {
   scrollbar-width: thin;
-  scrollbar-color: rgb(255 255 255 / 0.12) transparent;
+  scrollbar-color: color-mix(in oklab, var(--color-tint) 12%, transparent) transparent;
 }
 textarea,
 input,
@@ -126,7 +191,7 @@ button {
   text-decoration: none;
 }
 .md blockquote {
-  border-left: 2px solid rgb(255 255 255 / 0.15);
+  border-left: 2px solid color-mix(in oklab, var(--color-tint) 15%, transparent);
   padding-left: 12px;
   color: var(--color-fg-2);
 }
