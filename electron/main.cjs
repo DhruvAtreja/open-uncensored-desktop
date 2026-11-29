@@ -163,19 +163,23 @@ function writeModelsCache(list) {
 
 // ---------------------------------------------------------------------------- appearance
 
-// Settings > Appearance: "system" (the default, follows the OS), "light" or "dark", kept in theme.json.
+// Settings > Appearance: "dark" (the default), "light" or "system" (follows the OS), kept in theme.json.
 // It sets nativeTheme.themeSource, which drives the page's prefers-color-scheme (the colours are tokens in
 // src/styles.css), native dialogs and menus. It is applied before the window opens, so the first frame
 // already has the right colours.
+// theme.json is written only when the user clicks a choice in Settings (writeTheme, never at launch), so
+// no file means nobody chose, and that is Dark. 0.1.51 defaulted to System but likewise saved only a
+// click, so its users who never chose have no file and get Dark too; a saved "system" was a click.
 const THEMES = new Set(["system", "light", "dark"]);
 const THEME_FILE = "theme.json";
+const DEFAULT_THEME = "dark";
 
 function readTheme() {
   try {
     const { theme } = JSON.parse(fs.readFileSync(data(THEME_FILE), "utf8"));
-    return THEMES.has(theme) ? theme : "system";
+    return THEMES.has(theme) ? theme : DEFAULT_THEME;
   } catch {
-    return "system";
+    return DEFAULT_THEME;
   }
 }
 

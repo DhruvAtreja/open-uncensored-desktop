@@ -1907,7 +1907,7 @@ function Settings({
   );
 }
 
-// Settings > Appearance: System (the default, follows the OS), Light or Dark. The main process saves the
+// Settings > Appearance: Dark (the default), Light or System (follows the OS). The main process saves the
 // choice and applies it to the whole window at once (electron/main.cjs, theme:set).
 const THEMES: { id: Theme; label: string }[] = [
   { id: "system", label: "System" },

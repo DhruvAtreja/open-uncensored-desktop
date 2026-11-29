@@ -3,7 +3,7 @@
 @theme {
   /* Every colour in the app is one of these tokens. The values here are the dark theme (neutral dark,
      matching Claude's desktop app, sampled from it); the light theme below swaps the values, never the
-     class names. The window follows Settings > Appearance (System, Light or Dark): the main process sets
+     class names. The window follows Settings > Appearance (Dark by default, Light or System): the main process sets
      Electron's nativeTheme.themeSource, which drives prefers-color-scheme here. */
   --color-ink: #181818; /* main pane */
   --color-ink-2: #202224; /* sidebar */

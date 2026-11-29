@@ -107,7 +107,7 @@ export interface UpdateState {
   message?: string;
 }
 
-// Settings > Appearance. "system" follows the OS (electron/main.cjs, nativeTheme.themeSource).
+// Settings > Appearance. "dark" is the default; "system" follows the OS (electron/main.cjs, nativeTheme.themeSource).
 export type Theme = "system" | "light" | "dark";
 
 declare global {
