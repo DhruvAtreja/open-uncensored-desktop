@@ -1,7 +1,7 @@
 // Electron main process: the window, the API key (a user-only file in the data folder), saved
 // conversations, and the coding agent, which is the open source Codex CLI pointed at the
 // OpenUncensored API (it speaks the Responses API, which the router serves at /v1/responses).
-const { app, BrowserWindow, Menu, ShareMenu, Tray, clipboard, dialog, ipcMain, nativeImage, safeStorage, shell } = require("electron");
+const { app, BrowserWindow, Menu, ShareMenu, Tray, clipboard, dialog, ipcMain, nativeImage, safeStorage, session, shell } = require("electron");
 const { spawn } = require("node:child_process");
 const crypto = require("node:crypto");
 const fs = require("node:fs");
@@ -10,6 +10,7 @@ const os = require("node:os");
 const path = require("node:path");
 const readline = require("node:readline");
 const updater = require("./updater.cjs");
+const { ALLOWED_PERMISSIONS, appPagePolicy, guardIpc, isWebUrl } = require("./security.cjs");
 
 // The app was called "Open Uncensored" until 0.1.8. Electron names the data folder and the
 // Keychain entry that encrypts the saved key ("<name> Safe Storage") after app.name, so it
@@ -27,6 +28,13 @@ if (!primary) app.quit();
 // sent nothing for 120 s (long non-streamed answers, slow images). That URL still works for older versions.
 const API = "https://api.openuncensored.com/v1";
 const data = (...p) => path.join(app.getPath("userData"), ...p);
+
+// The app's page, and the only one allowed in the window or to use the IPC handlers (security.cjs).
+// OU_DEV_URL (a Vite dev server) works in development builds only: in a packaged app, anyone who could set
+// its launch environment would otherwise load their own page with the key and the agent behind it.
+const INDEX_FILE = path.join(__dirname, "..", "dist", "index.html");
+const DEV_URL = (!app.isPackaged && process.env.OU_DEV_URL) || null;
+const appPage = appPagePolicy({ indexFile: INDEX_FILE, devUrl: DEV_URL });
 
 // ---------------------------------------------------------------------------- key
 
@@ -652,22 +660,26 @@ function createWindow() {
       sandbox: true,
     },
   });
-  // Links in model output open in the browser, never inside the app.
+  // Links in model output open in the browser, never inside the app (they render with target="_blank").
   win.webContents.setWindowOpenHandler(({ url }) => {
-    if (/^https?:\/\//.test(url)) shell.openExternal(url);
+    if (isWebUrl(url)) shell.openExternal(url);
     return { action: "deny" };
   });
-  win.webContents.on("will-navigate", (e, url) => {
-    if (!url.startsWith("file://") && !url.startsWith("http://localhost")) {
-      e.preventDefault();
-      if (/^https?:\/\//.test(url)) shell.openExternal(url);
-    }
-  });
+  // The window only ever shows the app's own page. Any other navigation (a link without target, a
+  // dropped file, a redirect) is stopped; a web address goes to the browser, file: and the rest nowhere.
+  const keepAppPage = (e, url, isMainFrame = true) => {
+    const target = e.url || url;
+    if (appPage.isAppPage(target)) return;
+    e.preventDefault();
+    if (isMainFrame && isWebUrl(target)) shell.openExternal(target);
+  };
+  win.webContents.on("will-navigate", (e, url) => keepAppPage(e, url));
+  win.webContents.on("will-redirect", (e, url, _inPlace, isMainFrame) => keepAppPage(e, url, e.isMainFrame ?? isMainFrame));
   if (!app.isPackaged && process.env.OU_DEV_DRIVE) {
     win.webContents.once("did-finish-load", () => require("./devdrive.cjs")(win, process.env.OU_DEV_DRIVE));
   }
-  if (process.env.OU_DEV_URL) win.loadURL(process.env.OU_DEV_URL);
-  else win.loadFile(path.join(__dirname, "..", "dist", "index.html"));
+  if (DEV_URL) win.loadURL(DEV_URL);
+  else win.loadFile(INDEX_FILE);
   mainWindow = win;
   win.on("closed", () => {
     if (mainWindow === win) mainWindow = null;
@@ -737,7 +749,8 @@ const openDialog = (e, properties) => {
   return owner ? dialog.showOpenDialog(owner, { properties }) : dialog.showOpenDialog({ properties });
 };
 
-// Registered once at startup: Electron refuses a second handler for the same channel.
+// Registered once at startup: Electron refuses a second handler for the same channel. Every handler
+// answers only the app's own page: guardIpc (security.cjs) wraps ipcMain before anything is registered.
 function registerIpc() {
   ipcMain.handle("key:get", () => readKey());
   ipcMain.handle("key:set", (_e, key) => {
@@ -952,7 +965,13 @@ app.on("second-instance", () => app.isReady() && showWindow());
 app.whenReady().then(() => {
   if (!primary) return; // another copy is running; this one quits
   setMenu();
+  guardIpc(ipcMain, appPage.isAppSender);
   registerIpc();
+  // No camera, microphone, notifications, clipboard reads, location and so on: the page asks for none of
+  // them. Only what it uses (fullscreen video), and only for the app's own page.
+  const permitted = (permission, url) => ALLOWED_PERMISSIONS.has(permission) && appPage.isAppPage(url);
+  session.defaultSession.setPermissionRequestHandler((_wc, permission, callback, details) => callback(permitted(permission, details && details.requestingUrl)));
+  session.defaultSession.setPermissionCheckHandler((wc, permission, _origin, details) => permitted(permission, (details && details.requestingUrl) || (wc && wc.getURL())));
   if (IS_WIN) createTray();
   createWindow();
   installId();

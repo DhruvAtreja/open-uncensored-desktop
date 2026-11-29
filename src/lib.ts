@@ -175,9 +175,30 @@ export const isEphemeralPath = (file: string) =>
 
 export const isShownImage = (file: string) => /\.(png|jpe?g|webp)$/i.test(file); // what image:read shows
 
-// Model output is untrusted: raw HTML in it is shown as text, never rendered.
-const escape = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-marked.use({ renderer: { html: ({ text }) => escape(text) } });
+// Model output is untrusted (a web page the agent read can put words in it): raw HTML in it is shown as
+// text, never rendered, and only http(s) links stay links. They open in the browser (target="_blank" goes
+// to the main process's window-open handler, which hands http(s) to the system browser), never inside the
+// app window. Links with any other scheme (file:, javascript:, data:, relative paths...) show as their text,
+// as on the website's shared conversation page.
+const escape = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+const webUrl = (href: string) => {
+  try {
+    const u = new URL(href.trim());
+    return u.protocol === "http:" || u.protocol === "https:" ? u.href : null;
+  } catch {
+    return null; // relative, or not a URL
+  }
+};
+marked.use({
+  renderer: {
+    html: ({ text }) => escape(text),
+    link({ href, tokens }) {
+      const text = this.parser.parseInline(tokens);
+      const url = webUrl(href);
+      return url ? `<a href="${escape(url)}" target="_blank" rel="noopener noreferrer">${text}</a>` : text;
+    },
+  },
+});
 export const md = (text: string) => marked.parse(text, { async: false }) as string;
 
 const get = async (url: string, auth = false) => (await window.ou.request({ url, auth })).json as Record<string, unknown>;
