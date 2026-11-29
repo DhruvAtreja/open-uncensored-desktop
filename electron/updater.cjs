@@ -3,28 +3,34 @@
 //
 // Electron's built-in updater (Squirrel.Mac) only accepts apps signed with an Apple Developer ID,
 // and this app is ad-hoc signed, so the swap is done here instead:
-//   1. at launch and every 30 minutes read the latest release; if its version is newer, download its
-//      "-mac-<arch>.zip", check the size and SHA-256 GitHub publishes, unpack it with ditto and check
-//      the new app's code signature is intact;
+//   1. at launch and every 30 minutes read the latest release; if its version is newer, check its signed
+//      manifest (release-verify.cjs: an Ed25519 signature by the release key pinned in this app, for this
+//      version and tag), download the "-mac-<arch>.zip" the manifest names, check the size, the SHA-256
+//      the manifest signed and the one GitHub publishes, unpack it with ditto and check the new app's
+//      code signature is intact. A release without a valid signed manifest is never installed;
 //   2. on "Relaunch to update", a small detached shell script waits for this process to exit,
 //      replaces the app bundle (keeping the old one until the new one is in place), clears the
 //      quarantine flag and opens the new version.
 // Development builds and copies running from a DMG or a translocated path never update themselves.
 //
 // Windows: the release's "-win-<arch>.exe" installer (per-user NSIS, no admin) is downloaded and
-// checked the same way, then run silently with --force-run, which replaces the app and reopens it.
+// checked the same way (signed manifest included), then run silently with --force-run, which replaces
+// the app and reopens it.
 // A download made by the app itself carries no "from the internet" mark, so SmartScreen does not
 // stop it the way it stops a browser download of the same unsigned installer.
 const { app } = require("electron");
 const { execFile, spawn } = require("node:child_process");
-const crypto = require("node:crypto");
 const fs = require("node:fs");
 const path = require("node:path");
 const { pipeline } = require("node:stream/promises");
 const { Readable } = require("node:stream");
+const { checkFile, signedAssetFor } = require("./release-verify.cjs");
 
 const REPO = "DhruvAtreja/open-uncensored-desktop";
-const FEED = process.env.OU_UPDATE_FEED || `https://api.github.com/repos/${REPO}/releases/latest`;
+// OU_UPDATE_FEED and OU_UPDATE_IDLE_S are for development builds only: a packaged app ignores its launch
+// environment here, so nobody who can set it (launchctl setenv, HKCU\Environment) can point it elsewhere.
+const DEV = !app.isPackaged;
+const FEED = (DEV && process.env.OU_UPDATE_FEED) || `https://api.github.com/repos/${REPO}/releases/latest`;
 // A downloaded update also goes in without the click (2026-11-26). Many copies never relaunched, above all
 // on Windows, where closing the window keeps the app in the tray, so they ran one or two versions behind:
 //   * when the app quits, the update is installed and the app is not reopened;
@@ -35,7 +41,7 @@ const FEED = process.env.OU_UPDATE_FEED || `https://api.github.com/repos/${REPO}
 // Every 30 minutes: with 4 hours, a copy left open did not offer a release made that morning until the
 // evening. Two unauthenticated GitHub API calls an hour is far under its 60 an hour per address.
 const CHECK_EVERY_MS = 30 * 60 * 1000;
-const IDLE_INSTALL_S = Number(process.env.OU_UPDATE_IDLE_S) || 15 * 60;
+const IDLE_INSTALL_S = (DEV && Number(process.env.OU_UPDATE_IDLE_S)) || 15 * 60;
 const IDLE_POLL_MS = Math.min(60_000, IDLE_INSTALL_S * 1000);
 
 let state = { status: "idle" }; // idle | checking | downloading | ready | installing | error
@@ -52,6 +58,15 @@ const run = (cmd, args) =>
   new Promise((resolve, reject) =>
     execFile(cmd, args, { maxBuffer: 1 << 20 }, (err, stdout, stderr) => (err ? reject(new Error(stderr || err.message)) : resolve(stdout))),
   );
+
+// Small files of a release (the manifest and its signature), with a size cap.
+async function fetchBytes(url, maxBytes) {
+  const res = await fetch(url, { headers: { "User-Agent": "open-uncensored-desktop" } });
+  if (!res.ok) throw new Error(`release manifest download: HTTP ${res.status}`);
+  const buf = Buffer.from(await res.arrayBuffer());
+  if (buf.length > maxBytes) throw new Error("release manifest download is too large");
+  return buf;
+}
 
 function newer(a, b) {
   const pa = String(a).replace(/^v/, "").split(/[.-]/).map((n) => parseInt(n, 10) || 0);
@@ -90,6 +105,7 @@ function canSelfUpdate() {
 async function check() {
   if (!canSelfUpdate() || state.status === "downloading" || state.status === "ready") return;
   set({ status: "checking" });
+  const dir = path.join(app.getPath("userData"), "update");
   try {
     const res = await fetch(FEED, { headers: { Accept: "application/vnd.github+json", "User-Agent": "open-uncensored-desktop" } });
     if (!res.ok) throw new Error(`release feed: HTTP ${res.status}`);
@@ -98,10 +114,11 @@ async function check() {
     if (!version || !newer(version, app.getVersion())) return set({ status: "idle" });
     const arch = process.arch === "arm64" ? "arm64" : "x64";
     const suffix = IS_WIN ? `-win-${arch}.exe` : `-mac-${arch}.zip`;
-    const asset = (release.assets || []).find((a) => a.name.endsWith(suffix));
-    if (!asset) return set({ status: "idle" });
+    if (!(release.assets || []).some((a) => a.name.endsWith(suffix))) return set({ status: "idle" });
+    // The signed manifest first, before the big download: an unsigned or wrongly signed release, or one
+    // for another version, is skipped here (and tried again at the next check).
+    const { asset, sha256: signed } = await signedAssetFor(release, suffix, { fetchBytes });
 
-    const dir = path.join(app.getPath("userData"), "update");
     fs.rmSync(dir, { recursive: true, force: true });
     fs.mkdirSync(dir, { recursive: true });
     const zip = path.join(dir, asset.name);
@@ -111,12 +128,9 @@ async function check() {
     await pipeline(Readable.fromWeb(dl.body), fs.createWriteStream(zip));
 
     if (asset.size && fs.statSync(zip).size !== asset.size) throw new Error("download is incomplete");
+    const got = await checkFile(zip, signed); // the SHA-256 the release key signed
     const want = typeof asset.digest === "string" && asset.digest.startsWith("sha256:") ? asset.digest.slice(7) : null;
-    if (want) {
-      const hash = crypto.createHash("sha256");
-      await pipeline(fs.createReadStream(zip), hash);
-      if (hash.digest("hex") !== want) throw new Error("download does not match the published checksum");
-    }
+    if (want && got !== want) throw new Error("download does not match the published checksum");
 
     if (IS_WIN) return set({ status: "ready", version, app: zip }); // the installer itself
 
@@ -129,7 +143,8 @@ async function check() {
     fs.rmSync(zip, { force: true });
     set({ status: "ready", version, app: next });
   } catch (e) {
-    console.error("update failed:", e);
+    console.error("update skipped, nothing installed:", e);
+    fs.rmSync(dir, { recursive: true, force: true }); // a download that failed a check is not kept
     set({ status: "error", message: String(e.message || e) });
   }
 }

@@ -2,7 +2,9 @@
 // latest release is launched with its own data folder; once it has downloaded the latest release
 // ("Relaunch to update" shows), nobody clicks anything:
 //   quit: the app is quit, and the update must be installed with the app NOT reopened;
-//   idle: the app is left alone (OU_UPDATE_IDLE_S short), and it must relaunch into the update.
+//   idle: the app is left alone, and it must relaunch into the update. A packaged app ignores
+//         OU_UPDATE_IDLE_S (dev builds only), so the test makes the app's idle clock report a long idle
+//         spell instead of waiting the real 15 minutes.
 // Windows CI runs both (.github/workflows/windows.yml, auto_update_test=true); on a Mac the quit mode
 // runs against a copy of the app in a writable folder.
 //
@@ -62,10 +64,16 @@ async function waitFor(test, ms) {
   const app = await _electron.launch({
     executablePath: exe,
     args: [`--user-data-dir=${path.join(out, `data-${mode}`)}`],
-    env: { ...process.env, OU_UPDATE_IDLE_S: mode === "idle" ? "20" : "100000" },
     timeout: 90_000,
   });
   const win = await app.firstWindow();
+  // Packaged apps ignore OU_UPDATE_IDLE_S, so the idle clock is set from here: no idle time until the
+  // update is ready, so it never installs before the test is watching (a CI runner has had no input since boot).
+  const setIdle = (seconds) =>
+    app.evaluate(({ powerMonitor }, s) => {
+      powerMonitor.getSystemIdleTime = () => s;
+    }, seconds);
+  await setIdle(0);
   // The updater checks 10 s after launch, then downloads the release. Its state is read the way the
   // sidebar reads it (window.ou.getUpdate), since a copy with no key shows the key screen, not the sidebar.
   const t0 = Date.now();
@@ -92,7 +100,8 @@ async function waitFor(test, ms) {
     process.exit(ok ? 0 : 1);
   }
 
-  // idle: wait for the app to relaunch itself into the update
+  // idle: no input for an hour as far as the app can tell; it checks once a minute and relaunches itself
+  await setIdle(3600);
   const updated = await waitFor(() => version().startsWith(want), 240_000);
   log("installed after idle:", version());
   await app.close().catch(() => {});
