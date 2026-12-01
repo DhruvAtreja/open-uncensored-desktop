@@ -13,6 +13,8 @@ contextBridge.exposeInMainWorld("ou", {
   setTheme: (theme) => ipcRenderer.invoke("theme:set", theme), // "system" | "light" | "dark"
   getModelsCache: () => ipcRenderer.invoke("models:cache:get"),
   setModelsCache: (list) => ipcRenderer.invoke("models:cache:set", list),
+  getBalanceCache: () => ipcRenderer.invoke("balance:cache:get"),
+  setBalanceCache: (b) => ipcRenderer.invoke("balance:cache:set", b),
   getConversations: () => ipcRenderer.invoke("conversations:get"),
   setConversations: (list) => ipcRenderer.invoke("conversations:set", list),
   pickFolder: () => ipcRenderer.invoke("folder:pick"),

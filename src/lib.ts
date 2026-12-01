@@ -124,6 +124,8 @@ declare global {
       setTheme(theme: Theme): Promise<Theme>;
       getModelsCache(): Promise<ModelInfo[]>;
       setModelsCache(list: ModelInfo[]): Promise<void>;
+      getBalanceCache(): Promise<{ usd: number; promo: boolean; at?: number } | null>;
+      setBalanceCache(b: { usd: number; promo: boolean }): Promise<void>;
       getConversations(): Promise<Conversation[]>;
       setConversations(list: Conversation[]): Promise<void>;
       pickFolder(): Promise<string | null>;
@@ -214,6 +216,9 @@ const get = async (url: string, auth = false) => (await window.ou.request({ url,
 // until a fresh one loads.
 export const cachedModels = (): Promise<ModelInfo[]> => window.ou.getModelsCache().catch(() => []);
 export const saveModels = (list: ModelInfo[]) => window.ou.setModelsCache(list).catch(() => {});
+/** The last balance saved for the current key (null if none, or it belongs to another key). */
+export const cachedBalance = () => window.ou.getBalanceCache().catch(() => null);
+export const saveBalance = (b: { usd: number; promo: boolean }) => window.ou.setBalanceCache(b).catch(() => {});
 
 // Throws when the API does not answer, so the caller can retry. The rankings (from the website) only
 // add scores and ranks: without them the models still load, unranked. The list is asked for with the

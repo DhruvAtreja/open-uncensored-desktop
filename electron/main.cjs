@@ -161,6 +161,34 @@ function writeModelsCache(list) {
   }
 }
 
+// The last balance the API reported, so the sidebar never opens on "–" (0.1.53: a Mac that launched the app
+// at login, before its network was up, showed "–" until the next agent run finished). Stored with a hash of
+// the key it belongs to, so a swapped or promo key never shows another key's balance.
+const BALANCE_CACHE = "balance.json";
+const keyTag = (key) => crypto.createHash("sha256").update(String(key)).digest("hex").slice(0, 16);
+
+function readBalanceCache() {
+  const key = readKey();
+  if (!key) return null;
+  try {
+    const b = JSON.parse(fs.readFileSync(data(BALANCE_CACHE), "utf8"));
+    return b && b.key === keyTag(key) && typeof b.usd === "number" ? { usd: b.usd, promo: b.promo === true, at: b.at } : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeBalanceCache(b) {
+  const key = readKey();
+  if (!key || !b || typeof b.usd !== "number" || !Number.isFinite(b.usd)) return;
+  try {
+    fs.writeFileSync(data(`${BALANCE_CACHE}.tmp`), JSON.stringify({ key: keyTag(key), usd: b.usd, promo: b.promo === true, at: Date.now() }));
+    fs.renameSync(data(`${BALANCE_CACHE}.tmp`), data(BALANCE_CACHE));
+  } catch {
+    /* the next successful check writes it again */
+  }
+}
+
 // ---------------------------------------------------------------------------- appearance
 
 // Settings > Appearance: "dark" (the default), "light" or "system" (follows the OS), kept in theme.json.
@@ -622,7 +650,10 @@ async function request({ url, method = "GET", body, auth = true, claim }) {
   if (auth && key) headers.Authorization = `Bearer ${key}`;
   if (claim) headers.Authorization = `Bearer ${claim}`; // agent checkout polling
   try {
-    const res = await fetch(url, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
+    // GETs (balance, models, rankings) give up after 20 s so a stuck connection cannot hold a check forever;
+    // POSTs keep no limit (title generation and checkout can be slow).
+    const signal = method === "GET" ? AbortSignal.timeout(20000) : undefined;
+    const res = await fetch(url, { method, headers, body: body === undefined ? undefined : JSON.stringify(body), signal });
     const json = await res.json().catch(() => ({}));
     return { status: res.status, json };
   } catch (e) {
@@ -843,6 +874,8 @@ function registerIpc() {
   ipcMain.handle("theme:set", (_e, theme) => writeTheme(theme));
   ipcMain.handle("models:cache:get", () => readModelsCache());
   ipcMain.handle("models:cache:set", (_e, list) => writeModelsCache(list));
+  ipcMain.handle("balance:cache:get", () => readBalanceCache());
+  ipcMain.handle("balance:cache:set", (_e, b) => writeBalanceCache(b));
   ipcMain.handle("conversations:get", () => readConversations());
   ipcMain.handle("conversations:set", (_e, list) => writeConversations(list));
   ipcMain.handle("folder:pick", async (e) => {

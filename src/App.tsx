@@ -6,6 +6,7 @@ import {
   type Attachment,
   baseName,
   balance,
+  cachedBalance,
   branchContext,
   type Conversation,
   FEEDBACK_KINDS,
@@ -25,6 +26,7 @@ import {
   type UpdateState,
   withAttachments,
   cachedModels,
+  saveBalance,
   saveModels,
   createShare,
   deleteShare,
@@ -185,10 +187,14 @@ export default function App() {
     });
   }, [models]);
 
-  // The balance keeps its last known value when a check fails, and failed checks retry for about two
-  // minutes (2, 4, 8, 16, 32, 60 s), long enough to ride out an API restart. A newer refresh replaces
-  // an older one's retries.
+  // The balance keeps its last known value when a check fails, and a failed check retries (2, 4, 8, 16, 32 s,
+  // then every 60 s) until one succeeds. Until 0.1.53 it gave up after about two minutes and only checked again
+  // when an agent run finished, so an app opened at login before the network was up showed "–" for hours. A
+  // newer refresh replaces an older one's retries. The last balance is saved (per key) and shown at launch.
   const creditRun = useRef(0);
+  const creditFresh = useRef(false); // a check succeeded since the key was set (the saved value is older)
+  const creditCheckedAt = useRef(0);
+  const creditRetrying = useRef(false); // a failed check is waiting to retry
   const refreshCredit = useCallback(() => {
     if (!key) return;
     const run = ++creditRun.current;
@@ -197,16 +203,44 @@ export default function App() {
       balance().then((b) => {
         if (run !== creditRun.current) return;
         if (b !== null) {
+          creditRetrying.current = false;
+          creditFresh.current = true;
+          creditCheckedAt.current = Date.now();
           setCredit(b.usd);
           setPromo(b.promo);
-        } else if (delay <= 60000) {
+          saveBalance(b);
+        } else {
+          creditRetrying.current = true;
           setTimeout(load, delay);
-          delay *= 2;
+          delay = Math.min(delay * 2, 60000);
         }
       });
     load();
   }, [key]);
-  useEffect(refreshCredit, [refreshCredit]);
+  useEffect(() => {
+    creditFresh.current = false;
+    setCredit(null);
+    if (!key) return;
+    cachedBalance().then((b) => {
+      if (b && !creditFresh.current) {
+        setCredit(b.usd);
+        setPromo(b.promo);
+      }
+    });
+    refreshCredit();
+  }, [key, refreshCredit]);
+  // Check again when the window comes back to the front or the network returns (at most every 30 s).
+  useEffect(() => {
+    const again = () => {
+      if (!creditRetrying.current && Date.now() - creditCheckedAt.current > 30000) refreshCredit();
+    };
+    window.addEventListener("focus", again);
+    window.addEventListener("online", refreshCredit);
+    return () => {
+      window.removeEventListener("focus", again);
+      window.removeEventListener("online", refreshCredit);
+    };
+  }, [refreshCredit]);
 
   const persist = (next: Conversation[]) => window.ou.setConversations(next);
   const update = useCallback(
@@ -219,6 +253,16 @@ export default function App() {
     [],
   );
   const runs = useAgentRuns(update, refreshCredit, convos);
+  // While a run spends, the balance follows it every minute; otherwise it is checked every five minutes.
+  const runsBusy = useRef(0);
+  runsBusy.current = runs.busy.size;
+  useEffect(() => {
+    const t = setInterval(() => {
+      const age = Date.now() - creditCheckedAt.current;
+      if (!creditRetrying.current && age > (runsBusy.current > 0 ? 60000 : 300000)) refreshCredit();
+    }, 30000);
+    return () => clearInterval(t);
+  }, [refreshCredit]);
 
   // Every conversation is the agent: it chats, and it can work on files from its folder.
   const create = async (pick: boolean) => {
