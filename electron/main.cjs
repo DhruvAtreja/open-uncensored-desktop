@@ -12,6 +12,7 @@ const readline = require("node:readline");
 const updater = require("./updater.cjs");
 const { ALLOWED_PERMISSIONS, appPagePolicy, guardIpc, isWebUrl } = require("./security.cjs");
 const { hasOddChars, safeFileName } = require("./plain-path.cjs");
+const { trimApprovalFields } = require("./relay-body.cjs");
 
 // The app was called "Open Uncensored" until 0.1.8. Electron names the data folder and the
 // Keychain entry that encrypts the saved key ("<name> Safe Storage") after app.name, so it
@@ -432,9 +433,10 @@ const runs = new Map();
 // ---------------------------------------------------------------------------- live text
 // Codex's JSON events carry a reply only when it is complete, so up to 0.1.42 the app showed nothing
 // while the model wrote and then the whole reply at once. The agent's API requests now go through this
-// relay on 127.0.0.1: it forwards each request to the API unchanged, passes the response back byte for
-// byte, and on the way reports the streamed text and reasoning to the window ("live.*" events). The key
-// stays in Codex's own Authorization header; the relay adds nothing, so it is useless to anyone else.
+// relay on 127.0.0.1: it forwards each request to the API (unchanged but for the shell tool's unused
+// approval fields, see relay-body.cjs), passes the response back byte for byte, and on the way reports the
+// streamed text and reasoning to the window ("live.*" events). The key stays in Codex's own Authorization
+// header; the relay adds nothing, so it is useless to anyone else.
 
 const relayRuns = new Map(); // runId -> send(event) for runs whose requests go through the relay
 let relayPort = null; // Promise of the port, or of null when the relay could not start
@@ -465,7 +467,7 @@ async function relayRequest(req, res) {
   const send = relayRuns.get(runId);
   const chunks = [];
   for await (const c of req) chunks.push(c);
-  const body = Buffer.concat(chunks);
+  const body = req.method === "POST" ? trimApprovalFields(Buffer.concat(chunks)) : Buffer.concat(chunks);
   const headers = {};
   for (const [k, v] of Object.entries(req.headers)) if (!HOP_HEADERS.has(k) && v !== undefined) headers[k] = v;
   const ctrl = new AbortController();
