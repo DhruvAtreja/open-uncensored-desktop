@@ -70,7 +70,13 @@ const send = (msg) => {
 };
 const reply = (id, result) => send({ jsonrpc: "2.0", id, result });
 const fail = (id, code, message) => send({ jsonrpc: "2.0", id, error: { code, message } });
-const text = (t, extra = {}) => ({ content: [{ type: "text", text: t }], ...extra });
+// When a reply has structuredContent, Codex gives the model only that, not the text (2026-12-04), so the
+// text goes in it too as message: the fallback-model note, failures, "call again with video_id" hints.
+const text = (t, extra = {}) => ({
+  content: [{ type: "text", text: t }],
+  ...extra,
+  ...(extra.structuredContent ? { structuredContent: { ...extra.structuredContent, message: t } } : {}),
+});
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 function slugify(s) {

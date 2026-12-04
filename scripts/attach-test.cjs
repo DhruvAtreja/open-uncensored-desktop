@@ -60,8 +60,8 @@ function startTool(file, env) {
   return { call, stop: () => child.kill() };
 }
 
-// A stand-in for the OpenUncensored API: records what the tools send, answers edits with a picture and
-// video requests with an error (the request body is all the test needs).
+// A stand-in for the OpenUncensored API: records what the tools send, answers edits with a picture made by
+// a fallback model (with a note) and video requests with a failed clip.
 function fakeApi() {
   const got = [];
   const server = http.createServer((req, res) => {
@@ -71,7 +71,10 @@ function fakeApi() {
       const json = JSON.parse(body || "{}");
       got.push({ path: req.url, body: json });
       res.setHeader("Content-Type", "application/json");
-      if (req.url === "/v1/images/edits") return res.end(JSON.stringify({ data: [{ b64_json: png("edited").toString("base64") }], ou: { cost_usd: 0 } }));
+      if (req.url === "/v1/images/edits") {
+        return res.end(JSON.stringify({ data: [{ b64_json: png("edited").toString("base64") }], ou: { cost_usd: 0, model: "fallback-model", note: "Made with fallback-model instead.", images_failed: 1 } }));
+      }
+      if (req.url === "/v1/videos") return res.end(JSON.stringify({ id: "vid_test", status: "failed", model: "test-video", error: { message: "provider said no" } }));
       res.statusCode = 400;
       res.end(JSON.stringify({ error: { message: "fake API stops here" } }));
     });
@@ -126,6 +129,10 @@ async function unitAndTools() {
       await test("image tool: reference typed with a plain space is read (the 2026-12-03 failure)", async () => {
         const r = await image.call("tools/call", { name: "generate_image", arguments: { prompt: "test", reference_images: [path.join(dir, TYPED)] } });
         assert.ok(!r.result.isError, JSON.stringify(r.result));
+        // Codex gives the model only structuredContent: the note and the failure count must be in it.
+        assert.match(r.result.structuredContent.message, /Made with fallback-model instead\./);
+        assert.match(r.result.structuredContent.message, /1 more failed/);
+        assert.equal(r.result.structuredContent.model, "fallback-model");
         const sent = api.got.find((g) => g.path === "/v1/images/edits");
         assert.equal(sent.body.images[0], `data:image/png;base64,${png("real").toString("base64")}`);
       });
@@ -135,7 +142,8 @@ async function unitAndTools() {
       });
       await test("video tool: image typed with a plain space is read", async () => {
         const r = await video.call("tools/call", { name: "generate_video", arguments: { prompt: "test", image: path.join(dir, TYPED) } });
-        assert.ok(/fake API stops here/.test(r.result.content[0].text), JSON.stringify(r.result));
+        assert.ok(r.result.isError && /provider said no/.test(r.result.content[0].text), JSON.stringify(r.result));
+        assert.match(r.result.structuredContent.message, /provider said no/, "the reason reaches the model");
         const sent = api.got.find((g) => g.path === "/v1/videos");
         assert.equal(sent.body.image, `data:image/png;base64,${png("real").toString("base64")}`);
       });
