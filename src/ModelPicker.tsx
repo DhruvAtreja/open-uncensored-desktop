@@ -2,14 +2,9 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Check, Search } from "./icons";
 import type { ModelInfo } from "./lib";
 
-// A searchable popover: ranked models first with their OpenUncensored Score, then everything else.
-
-function scoreTone(score: number | null) {
-  if (score === null) return "text-fg-3 bg-tint/[0.04]";
-  if (score >= 65) return "text-ok bg-ok/10";
-  if (score >= 55) return "text-warn bg-warn/10";
-  return "text-fg-2 bg-tint/[0.06]";
-}
+// A searchable popover: the top models first (in leaderboard order), then everything else. No rank numbers and no
+// OpenUncensored Score are shown (Dhruv, 2026-12-04: "remove the numbering ... and remove their open uncensored score
+// from the model pickers").
 
 export function ModelPicker({ value, models, onChange }: { value: string; models: ModelInfo[]; onChange: (id: string) => void }) {
   const [open, setOpen] = useState(false);
@@ -47,13 +42,9 @@ export function ModelPicker({ value, models, onChange }: { value: string; models
       onClick={() => pick(m.id)}
       className={`flex w-full items-center gap-3 rounded-lg px-2.5 py-2 text-left ${i === cursor ? "bg-tint/[0.07]" : ""}`}
     >
-      <span className="w-7 shrink-0 font-mono text-[11px] text-fg-3">{m.rank ? `#${m.rank}` : ""}</span>
       <span className="min-w-0 flex-1">
         <span className="block truncate text-[13px] text-fg">{m.name}</span>
       </span>
-      {m.rank && m.score !== null && (
-        <span className={`shrink-0 rounded-md px-1.5 py-0.5 font-mono text-[11px] tabular-nums ${scoreTone(m.score)}`}>{m.score.toFixed(0)}</span>
-      )}
       <span className="w-4 shrink-0 text-blue">{m.id === value && <Check className="h-4 w-4" />}</span>
     </button>
   );
@@ -66,7 +57,6 @@ export function ModelPicker({ value, models, onChange }: { value: string; models
         className="flex max-w-[360px] items-center gap-1.5 rounded-md px-1.5 py-0.5 text-[13px] text-fg transition-colors hover:bg-tint/[0.06]"
       >
         <span className="truncate">{current?.name ?? value}</span>
-        {current?.rank && <span className="shrink-0 text-fg-3">#{current.rank}</span>}
       </button>
       {open && (
         <div className="absolute bottom-full right-0 z-20 mb-2 w-[400px] overflow-hidden rounded-xl border border-tint/10 bg-ink-4 shadow-2xl shadow-shade">
@@ -87,7 +77,7 @@ export function ModelPicker({ value, models, onChange }: { value: string; models
             />
           </div>
           <div className="max-h-[360px] overflow-y-auto p-1.5">
-            {ranked.length > 0 && <p className="px-2.5 pb-1 pt-1.5 text-[10.5px] font-medium uppercase tracking-wider text-fg-3">Ranked by OpenUncensored Score</p>}
+            {ranked.length > 0 && <p className="px-2.5 pb-1 pt-1.5 text-[10.5px] font-medium uppercase tracking-wider text-fg-3">Top models</p>}
             {ranked.map((m, i) => row(m, i))}
             {others.length > 0 && <p className="px-2.5 pb-1 pt-3 text-[10.5px] font-medium uppercase tracking-wider text-fg-3">More models</p>}
             {others.map((m, i) => row(m, ranked.length + i))}
