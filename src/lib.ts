@@ -207,6 +207,12 @@ marked.use({
       const url = webUrl(href);
       return url ? `<a href="${escape(url)}" target="_blank" rel="noopener noreferrer">${text}</a>` : text;
     },
+    // Models often put a URL in backticks, and code is never linked: a code span that is just one http(s)
+    // URL is a link too (same rules as above), still shown as code. Anything else renders as plain code.
+    codespan({ text }) {
+      const url = /^https?:\/\/\S+$/i.test(text.trim()) ? webUrl(text) : null;
+      return url ? `<a href="${escape(url)}" target="_blank" rel="noopener noreferrer"><code>${escape(text)}</code></a>` : false;
+    },
   },
 });
 export const md = (text: string) => marked.parse(text, { async: false }) as string;
