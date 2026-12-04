@@ -47,7 +47,8 @@
       "node_modules/@openai/codex-win32-*/**",
       "electron/image-tool.cjs",
       "electron/video-tool.cjs",
-      "electron/web-tool.cjs"
+      "electron/web-tool.cjs",
+      "electron/plain-path.cjs"
     ],
     "mac": {
       "target": [

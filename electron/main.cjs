@@ -11,6 +11,7 @@ const path = require("node:path");
 const readline = require("node:readline");
 const updater = require("./updater.cjs");
 const { ALLOWED_PERMISSIONS, appPagePolicy, guardIpc, isWebUrl } = require("./security.cjs");
+const { hasOddChars, safeFileName } = require("./plain-path.cjs");
 
 // The app was called "Open Uncensored" until 0.1.8. Electron names the data folder and the
 // Keychain entry that encrypts the saved key ("<name> Safe Storage") after app.name, so it
@@ -978,20 +979,38 @@ function registerIpc() {
       return null;
     }
   });
-  // A dropped or pasted file with no file behind it (dragged out of a browser, an email or a zip): saved
-  // under its own name in a temp folder so the agent can open it, like any other attachment.
+  // A dropped or pasted file with no file behind it (dragged out of a browser, an email or a zip), or one
+  // in a system temp folder (the macOS screenshot thumbnail): saved under its own name, made typeable
+  // (plain-path.cjs: no U+202F before "PM"), in a temp folder so the agent can open it like any attachment.
+  const droppedDir = () => path.join(os.tmpdir(), "OpenUncensored", "dropped", crypto.randomBytes(4).toString("hex"));
   ipcMain.handle("file:save", (_e, { bytes, name }) => {
     try {
       const buf = Buffer.from(bytes);
       if (!buf.length || buf.length > 100 * 1024 * 1024) return null;
-      const safe = path.basename(String(name || "file")).replace(/[<>:"/\\|?*\x00-\x1f]/g, "_").slice(0, 120) || "file";
-      const dir = path.join(os.tmpdir(), "OpenUncensored", "dropped", crypto.randomBytes(4).toString("hex"));
+      const dir = droppedDir();
       fs.mkdirSync(dir, { recursive: true });
-      const file = path.join(dir, safe);
+      const file = path.join(dir, safeFileName(name));
       fs.writeFileSync(file, buf);
       return file;
     } catch {
       return null;
+    }
+  });
+  // An attached file on disk whose path the model would type back differently (a screenshot dragged from
+  // Finder, picked with +, or put back by Rewind): copied (a clone on APFS) to a temp folder under a plain
+  // name, and the copy is what the agent gets. Any other path, or one that cannot be copied, comes back as is.
+  ipcMain.handle("file:plain", async (_e, file) => {
+    if (typeof file !== "string" || !path.isAbsolute(file) || !hasOddChars(file)) return file;
+    try {
+      const st = await fs.promises.stat(file);
+      if (!st.isFile() || st.size > 1024 * 1024 * 1024) return file;
+      const dir = droppedDir();
+      await fs.promises.mkdir(dir, { recursive: true });
+      const copy = path.join(dir, safeFileName(path.basename(file)));
+      await fs.promises.copyFile(file, copy, fs.constants.COPYFILE_FICLONE);
+      return copy;
+    } catch {
+      return file;
     }
   });
   ipcMain.handle("net:request", (_e, opts) => request(opts));

@@ -11,6 +11,7 @@
 const fs = require("node:fs");
 const path = require("node:path");
 const readline = require("node:readline");
+const { findFile } = require("./plain-path.cjs");
 
 const API = process.env.OU_API_BASE || "https://api.openuncensored.com/v1";
 const DEFAULT_MODEL = "z-image-turbo";
@@ -137,7 +138,9 @@ async function generateImage(args) {
     const now = Date.now();
     const images = [];
     for (const ref of refs) {
-      const file = path.resolve(path.isAbsolute(ref) ? ref : path.join(dir, ref));
+      // As named, or the file the model meant when it typed a space differently (U+202F in screenshot names).
+      const named = path.resolve(path.isAbsolute(ref) ? ref : path.join(dir, ref));
+      const file = findFile(named) || named;
       const madeAt = generatedFiles.get(file);
       if (madeAt && now - madeAt < SELF_REEDIT_WINDOW_MS) isSelfReedit = true;
       let buf;

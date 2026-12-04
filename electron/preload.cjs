@@ -27,6 +27,9 @@ contextBridge.exposeInMainWorld("ou", {
   openVideo: (file) => ipcRenderer.invoke("video:open", file),
   pasteImage: (bytes, type) => ipcRenderer.invoke("image:paste", { bytes, type }),
   saveFile: (bytes, name) => ipcRenderer.invoke("file:save", { bytes, name }),
+  // The path to attach for a file on disk: a plain-named copy when its own path has characters the model
+  // would type back differently (U+202F in macOS screenshot names), else the path itself.
+  plainPath: (file) => ipcRenderer.invoke("file:plain", file),
   showFile: (file) => ipcRenderer.invoke("file:show", file),
   // Where a dropped or pasted file lives on disk ("" for one with no file behind it, such as an
   // image dragged out of a web page).

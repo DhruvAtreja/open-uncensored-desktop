@@ -15,6 +15,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const readline = require("node:readline");
 const { fileURLToPath } = require("node:url");
+const { findFile } = require("./plain-path.cjs");
 
 const API = process.env.OU_API_BASE || "https://api.openuncensored.com/v1";
 const DEFAULT_MODEL = "minimax-h3-chili-image-to-video"; // cheapest, fastest and best at the prompt (tests, Nov 2026)
@@ -146,7 +147,9 @@ function readImage(image, workDir) {
       ref = fileURLToPath(ref);
     } catch {}
   }
-  const file = path.isAbsolute(ref) ? ref : path.join(workDir, ref);
+  // As named, or the file the model meant when it typed a space differently (U+202F in screenshot names).
+  const named = path.isAbsolute(ref) ? ref : path.join(workDir, ref);
+  const file = findFile(named) || named;
   let buf;
   try {
     if (fs.statSync(file).size > MAX_IMAGE_BYTES) return { error: `${file} is larger than 20 MB.` };

@@ -855,15 +855,18 @@ function Composer({
   }, []);
   // Attachments (pasted, dropped or added with +): images show as thumbnails, other files as chips. They
   // are sent after the text as <image_attached> / <file_attached> paths, never typed into the message.
-  const [attached, setAttached] = useState<(Attachment & { src: string })[]>([]);
+  // A path the model would type back wrong (macOS screenshot names have U+202F before "PM") is attached
+  // as a plain-named copy (from: the file it came from, so the same file is not attached twice).
+  const [attached, setAttached] = useState<(Attachment & { src: string; from: string })[]>([]);
   const addPaths = async (paths: string[]) => {
     const loaded = await Promise.all(
-      paths.map(async (file) => {
+      [...new Set(paths)].map(async (from) => {
+        const file = (await window.ou.plainPath(from).catch(() => from)) || from;
         const src = isShownImage(file) ? ((await window.ou.readImage(file)) ?? "") : "";
-        return { file, image: Boolean(src), src };
+        return { file, from, image: Boolean(src), src };
       }),
     );
-    setAttached((prev) => [...prev, ...loaded.filter((a) => !prev.some((p) => p.file === a.file))]);
+    setAttached((prev) => [...prev, ...loaded.filter((a) => !prev.some((p) => p.from === a.from || p.file === a.file))]);
     box.current?.focus();
   };
   // A draft that carries attachments ("Edit in a branch", Rewind) shows them as thumbnails and chips again.

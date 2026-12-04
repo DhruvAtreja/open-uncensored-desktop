@@ -138,6 +138,7 @@ declare global {
       openVideo(file: string): Promise<void>;
       pasteImage(bytes: ArrayBuffer, type: string): Promise<string | null>;
       saveFile(bytes: ArrayBuffer, name: string): Promise<string | null>;
+      plainPath(file: string): Promise<string>;
       pathForFile(file: File): string;
       showFile(file: string): Promise<void>;
       request(opts: { url: string; method?: string; body?: unknown; auth?: boolean; claim?: string }): Promise<{ status: number; json: unknown }>;
