@@ -94,7 +94,7 @@ export interface Conversation {
   modelPicked?: boolean; // the user chose the model: never switch it to the current #1
   pinned?: boolean; // shown in the sidebar's Pinned section, above Recent
   branchedFrom?: { id: string; title: string }; // made with "Branch from here" / "Edit in a branch"
-  draft?: string; // text to put in the composer when the conversation opens (an edited message)
+  draft?: string; // text to put in the composer when the conversation opens (an edited or rewound message)
   shared?: { id: string; url: string; turns: number }; // its public link (Share), and how many turns it had then
   turns: Turn[];
   updated: number;

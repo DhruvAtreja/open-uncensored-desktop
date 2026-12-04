@@ -1,5 +1,5 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ArrowUp, Chat, Check, ChevronRight, File, Folder, Gear, ImageIcon, Link, Pencil, Pin, Plus, Share, Sidebar, Spinner, Square, Terminal, Trash, VideoIcon, X } from "./icons";
+import { ArrowUp, Chat, Check, ChevronRight, File, Folder, Gear, ImageIcon, Link, Pencil, Pin, Plus, Rewind, Share, Sidebar, Spinner, Square, Terminal, Trash, VideoIcon, X } from "./icons";
 import {
   agentError,
   type AgentItem,
@@ -117,9 +117,10 @@ export default function App() {
 
   useEffect(() => {
     window.ou.getKey().then(setKey);
-    // Empty, never-named conversations left from earlier sessions are dropped on launch.
+    // Empty, never-named conversations left from earlier sessions are dropped on launch (not one rewound to
+    // its first message, which still holds that message for the composer).
     window.ou.getConversations().then((list) =>
-      setConvos(list.filter((c) => c.kind === "agent" && (c.turns.length > 0 || c.named || c.pinned)).map((c) => ({ ...c, turns: settleRunning(c.turns) }))),
+      setConvos(list.filter((c) => c.kind === "agent" && (c.turns.length > 0 || c.named || c.pinned || c.draft)).map((c) => ({ ...c, turns: settleRunning(c.turns) }))),
     );
   }, []);
 
@@ -266,7 +267,7 @@ export default function App() {
 
   // Every conversation is the agent: it chats, and it can work on files from its folder.
   const create = async (pick: boolean) => {
-    const empty = convos.find((c) => c.turns.length === 0 && !c.named && !pick);
+    const empty = convos.find((c) => c.turns.length === 0 && !c.named && !c.draft && !pick);
     if (empty) {
       setActiveId(empty.id);
       return;
@@ -846,7 +847,12 @@ function Composer({
     t.style.height = "0px";
     t.style.height = `${Math.min(t.scrollHeight, 220)}px`;
   }, [draft]);
-  useEffect(() => box.current?.focus(), []);
+  // A message put back to edit (Rewind, "Edit in a branch") opens with the caret after its text.
+  useEffect(() => {
+    const t = box.current;
+    t?.focus();
+    t?.setSelectionRange(t.value.length, t.value.length);
+  }, []);
   // Attachments (pasted, dropped or added with +): images show as thumbnails, other files as chips. They
   // are sent after the text as <image_attached> / <file_attached> paths, never typed into the message.
   const [attached, setAttached] = useState<(Attachment & { src: string })[]>([]);
@@ -860,7 +866,7 @@ function Composer({
     setAttached((prev) => [...prev, ...loaded.filter((a) => !prev.some((p) => p.file === a.file))]);
     box.current?.focus();
   };
-  // A draft that carries attachments ("Edit in a branch") shows them as thumbnails and chips again.
+  // A draft that carries attachments ("Edit in a branch", Rewind) shows them as thumbnails and chips again.
   useEffect(() => {
     const { text, attachments } = splitAttachments(draft);
     if (!attachments.length) return;
@@ -1280,6 +1286,7 @@ function useAgentRuns(update: Update, onSpent: () => void, convos: Conversation[
         ...c,
         title: c.turns.length || c.title !== DEFAULT_TITLE ? c.title : titleOf(prompt),
         turns: [...c.turns, { role: "user", text: prompt }, { role: "assistant", text: "", items: [], model: c.model }],
+        draft: undefined, // a rewound message waiting in the composer has now been sent
         updated: Date.now(),
       }));
       // The first message of a branch starts a new agent session: give it the conversation so far.
@@ -1348,7 +1355,51 @@ function AgentView({
     const el = scroller.current;
     if (el && el.scrollHeight - el.scrollTop - el.clientHeight < 160) el.scrollTop = el.scrollHeight;
   }, [live, scroller]);
-  const send = (prompt: string) => runs.send(convo, prompt);
+  // Rewind (on the user's own messages, like Claude's app): the conversation goes back to just before that
+  // message, everything from it on is removed, and the message lands in the composer to change and send,
+  // as "Edit in a branch" does but in place. The agent's session is dropped too (it remembers every turn),
+  // so the next message starts a new session that is given the turns kept (branchContext), as a branch's
+  // first message is. Undo puts it all back until the next message is sent or the conversation is left.
+  // The message is saved as the conversation's draft, so a restart before sending keeps it.
+  const [composerKey, setComposerKey] = useState(0); // a new composer picks up the message's attachments
+  const [undo, setUndo] = useState<{ before: Conversation; draft: string } | null>(null);
+  const rewind = (at: number) => {
+    const text = convo.turns[at].text;
+    setUndo({ before: convo, draft });
+    update(convo.id, (c) => ({
+      ...c,
+      turns: c.turns.slice(0, at),
+      threadId: undefined,
+      // Back to its first message: a new conversation again, named after what is sent next.
+      title: at === 0 && !c.named ? DEFAULT_TITLE : c.title,
+      // A public link keeps what it had; "Update link" offers the messages sent from here on.
+      shared: c.shared && { ...c.shared, turns: Math.min(c.shared.turns, at) },
+      draft: text,
+      updated: Date.now(),
+    }));
+    setDraft(text);
+    setComposerKey((k) => k + 1);
+  };
+  const undoRewind = () => {
+    if (!undo) return;
+    const { before } = undo;
+    update(convo.id, (c) => ({
+      ...c,
+      turns: before.turns,
+      threadId: before.threadId,
+      title: c.title === DEFAULT_TITLE ? before.title : c.title, // a rename since then stays
+      shared: before.shared,
+      draft: undefined,
+      updated: before.updated,
+    }));
+    setDraft(undo.draft);
+    setComposerKey((k) => k + 1);
+    setUndo(null);
+  };
+  const send = (prompt: string) => {
+    setUndo(null);
+    void runs.send(convo, prompt);
+  };
   const stop = () => runs.stop(convo.id);
 
   const modelName = (id?: string) => models.find((m) => m.id === id)?.name ?? id ?? "";
@@ -1412,13 +1463,23 @@ function AgentView({
               <div key={i} className="group flex flex-col items-end gap-1">
                 <UserMessage text={t.text} />
                 {!busy && (
-                  <button
-                    onClick={() => onBranch(i, t.text)}
-                    title="Start a new conversation from just before this message, with it in the composer to change"
-                    className="text-[11.5px] text-fg-3 opacity-0 transition-opacity hover:text-fg group-hover:opacity-100"
-                  >
-                    Edit in a branch
-                  </button>
+                  <div className="flex items-center gap-3 opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100">
+                    <button
+                      onClick={() => onBranch(i, t.text)}
+                      title="Start a new conversation from just before this message, with it in the composer to change"
+                      className="text-[11.5px] text-fg-3 hover:text-fg"
+                    >
+                      Edit in a branch
+                    </button>
+                    <button
+                      onClick={() => rewind(i)}
+                      title="Go back to just before this message: everything after it is removed, and it goes back in the composer to change and send"
+                      className="flex items-center gap-1 text-[11.5px] text-fg-3 hover:text-fg"
+                    >
+                      <Rewind className="h-3 w-3" />
+                      Rewind
+                    </button>
+                  </div>
                 )}
               </div>
             ) : (
@@ -1450,10 +1511,20 @@ function AgentView({
               </div>
             ),
           )}
+          {undo && !busy && (
+            <div className="flex items-center gap-2 self-center rounded-full bg-tint/[0.05] px-3 py-1 text-[11.5px] text-fg-3">
+              <Rewind className="h-3 w-3" />
+              Rewound to your message
+              <button onClick={undoRewind} className="font-medium text-fg-2 transition-colors hover:text-fg">
+                Undo
+              </button>
+            </div>
+          )}
         </div>
       </div>
 
       <Composer
+        key={composerKey}
         busy={busy}
         draft={draft}
         setDraft={setDraft}
