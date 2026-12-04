@@ -56,6 +56,9 @@ const TOOLS = [
 const send = (msg) => process.stdout.write(JSON.stringify(msg) + "\n");
 const reply = (id, result) => send({ jsonrpc: "2.0", id, result });
 const fail = (id, code, message) => send({ jsonrpc: "2.0", id, error: { code, message } });
+// Replies are text only. Never add structuredContent: Codex then gives the model only that, not the text
+// (2026-12-04: a { url } on read_page left the model with no page). The app reads its web steps from the
+// first lines of these texts (webStep in src/App.tsx): "Web results for", "No web results for", "Page <url>".
 const text = (t, extra = {}) => ({ content: [{ type: "text", text: t }], ...extra });
 
 async function webSearch(args) {

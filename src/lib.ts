@@ -21,6 +21,8 @@ export type AgentItem =
   | { kind: "file"; id: string; summary: string }
   | { kind: "image"; id: string; prompt: string; model: string; files: string[]; error: string; running: boolean }
   | { kind: "video"; id: string; prompt: string; model: string; files: string[]; error: string; running: boolean }
+  // The web tool (electron/web-tool.cjs): a search (target = the query, with the links found) or a page read (target = its URL).
+  | { kind: "web"; id: string; action: "search" | "read"; target: string; results: { title: string; url: string }[]; error: string; running: boolean }
   | { kind: "error"; id: string; text: string };
 
 // Agent errors in plain words. The agent is built on the open source Codex CLI, but users never need to
@@ -57,14 +59,14 @@ export function agentError(raw: string): string {
 // Saved conversations can hold steps marked as running from a run that ended without saying so (the app
 // was closed or crashed, or the run was stopped). On load and on Stop they are marked as finished.
 export function settleRunning(turns: Turn[]): Turn[] {
-  const isRunning = (i: AgentItem) => (i.kind === "command" || i.kind === "image" || i.kind === "video") && i.running;
+  const isRunning = (i: AgentItem) => (i.kind === "command" || i.kind === "image" || i.kind === "video" || i.kind === "web") && i.running;
   if (!turns.some((t) => t.items?.some(isRunning))) return turns;
   return turns.map((t) =>
     t.items?.some(isRunning)
       ? {
           ...t,
           items: t.items.map((i) =>
-            i.kind === "command" && i.running
+            (i.kind === "command" || i.kind === "web") && i.running
               ? { ...i, running: false }
               : (i.kind === "image" || i.kind === "video") && i.running
                 ? { ...i, running: false, error: i.files.length ? i.error : "Stopped." }
@@ -397,6 +399,7 @@ export function branchContext(turns: Turn[], maxChars = 40_000): string {
       else if (it.kind === "command") lines.push(`[ran: ${it.command}${it.exitCode ? ` (exit ${it.exitCode})` : ""}]${it.output ? `\n${it.output.slice(-1500)}` : ""}`);
       else if (it.kind === "file") lines.push(`[edited files: ${it.summary}]`);
       else if (it.kind === "image") lines.push(`[generated image${it.files.length ? `: ${it.files.join(", ")}` : ""} with ${it.model}: ${it.prompt}]`);
+      else if (it.kind === "web") lines.push(it.action === "search" ? `[searched the web: ${it.target}]` : `[read page: ${it.target}]`);
       else if (it.kind === "video") lines.push(`[generated video${it.files.length ? `: ${it.files.join(", ")}` : ""} with ${it.model}: ${it.prompt}]`);
       else if (it.kind === "error") lines.push(`[error: ${it.text}]`);
     }

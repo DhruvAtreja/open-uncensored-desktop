@@ -17,6 +17,8 @@ export const Chevron = (p: P) => base(<path d="M6 9l6 6 6-6" />, p);
 export const ChevronRight = (p: P) => base(<path d="M9 6l6 6-6 6" />, p);
 export const Check = (p: P) => base(<path d="M5 12.5l4.5 4.5L19 7.5" />, p);
 export const X = (p: P) => base(<path d="M6 6l12 12M18 6L6 18" />, p);
+// A globe: a web page the agent read.
+export const Globe = (p: P) => base(<><circle cx="12" cy="12" r="8.5" /><path d="M3.5 12h17M12 3.5c2.3 2.4 3.5 5.2 3.5 8.5s-1.2 6.1-3.5 8.5c-2.3-2.4-3.5-5.2-3.5-8.5s1.2-6.1 3.5-8.5z" /></>, p);
 export const Search = (p: P) => base(<><circle cx="11" cy="11" r="6.5" /><path d="M20 20l-4-4" /></>, p);
 export const Terminal = (p: P) => base(<><path d="M5 8l4 4-4 4M12 17h7" /></>, p);
 export const File = (p: P) => base(<><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" /><path d="M14 3v5h5" /></>, p);

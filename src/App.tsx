@@ -1,5 +1,5 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ArrowUp, Chat, Check, ChevronRight, File, Folder, Gear, ImageIcon, Link, Pencil, Pin, Plus, Rewind, Share, Sidebar, Spinner, Square, Terminal, Trash, VideoIcon, X } from "./icons";
+import { ArrowUp, Chat, Check, ChevronRight, File, Folder, Gear, Globe, ImageIcon, Link, Pencil, Pin, Plus, Rewind, Search, Share, Sidebar, Spinner, Square, Terminal, Trash, VideoIcon, X } from "./icons";
 import {
   agentError,
   type AgentItem,
@@ -1232,6 +1232,14 @@ function useAgentRuns(update: Update, onSpent: () => void, convos: Conversation[
               break;
             }
             case "mcp_tool_call": {
+              // The web tool (electron/web-tool.cjs): searches and page reads, shown as steps like commands.
+              if (item.tool === "web_search" || item.tool === "read_page") {
+                const result = (item.result ?? {}) as { content?: { type: string; text?: string }[] };
+                const text = (result.content ?? []).map((c) => c.text ?? "").join("\n");
+                const failed = (item.error as { message?: string } | null)?.message ?? (item.status === "failed" ? text || "The web tool failed." : "");
+                put({ id, ...webStep(String(item.tool), (item.arguments ?? {}) as { query?: string; url?: string }, text, type === "item.completed", failed) });
+                break;
+              }
               // The video tool (electron/video-tool.cjs): one clip animated from a picture.
               if (item.tool === "generate_video") {
                 const args = (item.arguments ?? {}) as { prompt?: string; model?: string };
@@ -1242,7 +1250,7 @@ function useAgentRuns(update: Update, onSpent: () => void, convos: Conversation[
                 put({ kind: "video", id, prompt: String(args.prompt ?? ""), model: String(result.structured_content?.model ?? args.model ?? "minimax-h3-chili-image-to-video"), files, error, running: type !== "item.completed" });
                 break;
               }
-              // The image tool (electron/image-tool.cjs); the web tool's calls are not shown.
+              // The image tool (electron/image-tool.cjs).
               if (item.tool !== "generate_image") break;
               const args = (item.arguments ?? {}) as { prompt?: string; model?: string; reference_images?: string[] };
               const result = (item.result ?? {}) as { content?: { type: string; text?: string }[]; structured_content?: { files?: string[]; model?: string } };
@@ -1410,6 +1418,7 @@ function AgentView({
   const running = lastItems.findLast((i) => i.kind === "command" && i.running) as Extract<AgentItem, { kind: "command" }> | undefined;
   const drawing = lastItems.some((i) => i.kind === "image" && i.running);
   const filming = lastItems.some((i) => i.kind === "video" && i.running);
+  const browsing = lastItems.findLast((i) => i.kind === "web" && i.running) as Extract<AgentItem, { kind: "web" }> | undefined;
 
   return (
     <>
@@ -1499,7 +1508,17 @@ function AgentView({
                 {busy && i === convo.turns.length - 1 && !streaming && (
                   <div className="flex items-center gap-2 py-1 text-[12.5px] text-fg-3">
                     <Spinner />
-                    <span className="truncate">{filming ? "Generating video" : drawing ? "Generating image" : running ? `Running ${cleanCommand(running.command).slice(0, 60)}` : "Thinking"}</span>
+                    <span className="truncate">{filming
+                        ? "Generating video"
+                        : drawing
+                          ? "Generating image"
+                          : browsing
+                            ? browsing.action === "search"
+                              ? "Searching the web"
+                              : `Reading ${shortUrl(browsing.target).slice(0, 60)}`
+                            : running
+                              ? `Running ${cleanCommand(running.command).slice(0, 60)}`
+                              : "Thinking"}</span>
                   </div>
                 )}
                 {!(busy && i === convo.turns.length - 1) && (
@@ -1636,10 +1655,91 @@ const AgentItemView = memo(function AgentItemView({ item }: { item: AgentItem })
           {item.error && <div className="whitespace-pre-wrap break-words rounded-lg border border-bad/30 bg-bad/[0.06] px-3 py-2 text-[12.5px] text-bad">{item.error}</div>}
         </div>
       );
+    case "web": {
+      // A search: the query, and on click the links found. A page read: its address, opening it in the browser.
+      const search = item.action === "search";
+      const failed = !item.running && Boolean(item.error);
+      const head = (
+        <>
+          <span className={item.running ? "text-blue" : failed ? "text-bad" : "text-ok"}>
+            {item.running ? <Spinner /> : failed ? <X className="h-3.5 w-3.5" /> : <Check className="h-3.5 w-3.5" />}
+          </span>
+          {search ? <Search className="h-3.5 w-3.5 shrink-0 text-fg-3" /> : <Globe className="h-3.5 w-3.5 shrink-0 text-fg-3" />}
+          <span className="min-w-0 flex-1 truncate text-[12.5px] text-fg-3">
+            {search ? (item.running ? "Searching the web" : "Searched the web") : item.running ? "Reading" : "Read"}{" "}
+            <span className="text-fg-2">{search ? item.target : shortUrl(item.target)}</span>
+          </span>
+          {search && !item.running && !failed && (
+            <span className="shrink-0 text-[11.5px] text-fg-3">{item.results.length ? `${item.results.length} result${item.results.length === 1 ? "" : "s"}` : "No results"}</span>
+          )}
+        </>
+      );
+      const row = "flex w-full items-center gap-2.5 px-3 py-2 text-left hover:bg-tint/[0.03]";
+      const more = failed || (search && item.results.length > 0);
+      return (
+        <div className="overflow-hidden rounded-lg border border-tint/[0.07] bg-tint/[0.02]">
+          {more ? (
+            <button onClick={() => setOpen(!open)} className={row}>
+              {head}
+              <ChevronRight className={`h-3 w-3 shrink-0 text-fg-3 transition-transform ${open ? "rotate-90" : ""}`} />
+            </button>
+          ) : !search && webHref(item.target) ? (
+            <a href={webHref(item.target)} target="_blank" rel="noreferrer" title={item.target} className={row}>
+              {head}
+            </a>
+          ) : (
+            <div className={row}>{head}</div>
+          )}
+          {open && failed && <div className="whitespace-pre-wrap break-words border-t border-tint/[0.06] px-3.5 py-2.5 text-[12px] text-bad">{item.error}</div>}
+          {open && !failed && search && (
+            <div className="flex flex-col border-t border-tint/[0.06] py-1">
+              {item.results.map((r, n) =>
+                webHref(r.url) ? (
+                  <a key={n} href={webHref(r.url)} target="_blank" rel="noreferrer" title={r.url} className="flex items-baseline gap-2 px-3.5 py-1 text-[12.5px] hover:bg-tint/[0.03]">
+                    <span className="min-w-0 truncate text-fg-2">{r.title || r.url}</span>
+                    <span className="shrink-0 text-[11.5px] text-fg-3">{shortUrl(r.url, true)}</span>
+                  </a>
+                ) : null,
+              )}
+            </div>
+          )}
+        </div>
+      );
+    }
     case "error":
       return <div className="whitespace-pre-wrap break-words rounded-lg border border-bad/30 bg-bad/[0.06] px-3 py-2 text-[12.5px] text-bad">{agentError(item.text)}</div>;
   }
 });
+
+// A web tool call as a step. The tool answers in text only (structured content would be all the model
+// sees), so the links found and the page read come from its text: "N. title" then "   url" per result;
+// "Page <url> (redirected to <url>), characters ...". A finished reply in neither form is its error.
+function webStep(tool: string, args: { query?: string; url?: string }, text: string, done: boolean, failed: string): Omit<Extract<AgentItem, { kind: "web" }>, "id"> {
+  const search = tool === "web_search";
+  const page = text.match(/^Page (\S+)(?: \(redirected to (\S+)\))?, characters /) ?? text.match(/^(\S+) is not a text page/);
+  const ok = search ? /^(No web results|Web results) for /.test(text) : Boolean(page);
+  return {
+    kind: "web",
+    action: search ? "search" : "read",
+    target: search ? String(args.query ?? "") : (page?.[2] ?? page?.[1] ?? String(args.url ?? "")),
+    results: search ? [...text.matchAll(/^\d+\. (.+)\n {3}(https?:\/\/\S+)$/gm)].slice(0, 20).map((m) => ({ title: m[1], url: m[2] })) : [],
+    error: failed || (done && !ok ? text || (search ? "Web search failed." : "Could not read the page.") : ""),
+    running: !done,
+  };
+}
+
+// Web addresses in web steps: only http(s) become links (they open in the system browser, see main.cjs);
+// shown short, without the scheme and "www." (hostOnly: just the site).
+const webHref = (url: string) => (/^https?:\/\//i.test(url) ? url : undefined);
+function shortUrl(url: string, hostOnly = false) {
+  try {
+    const u = new URL(url);
+    const host = u.host.replace(/^www\./, "");
+    return hostOnly ? host : host + (u.pathname === "/" ? "" : u.pathname) + u.search;
+  } catch {
+    return url;
+  }
+}
 
 // What the user sent: their attachments (thumbnails and chips), then their text. The <..._attached> tags
 // stay in the stored text for the agent; they are never shown.
