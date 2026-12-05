@@ -1,7 +1,7 @@
 // Electron main process: the window, the API key (a user-only file in the data folder), saved
 // conversations, and the coding agent, which is the open source Codex CLI pointed at the
 // OpenUncensored API (it speaks the Responses API, which the router serves at /v1/responses).
-const { app, BrowserWindow, Menu, ShareMenu, Tray, clipboard, dialog, ipcMain, nativeImage, nativeTheme, safeStorage, session, shell } = require("electron");
+const { app, BrowserWindow, Menu, ShareMenu, Tray, clipboard, dialog, ipcMain, nativeImage, nativeTheme, powerMonitor, safeStorage, session, shell } = require("electron");
 const { spawn } = require("node:child_process");
 const crypto = require("node:crypto");
 const fs = require("node:fs");
@@ -13,6 +13,7 @@ const updater = require("./updater.cjs");
 const { ALLOWED_PERMISSIONS, appPagePolicy, guardIpc, isWebUrl } = require("./security.cjs");
 const { hasOddChars, safeFileName } = require("./plain-path.cjs");
 const { trimApprovalFields, estimateTokens } = require("./relay-body.cjs");
+const { createRunWatch } = require("./run-watch.cjs");
 
 // The app was called "Open Uncensored" until 0.1.8. Electron names the data folder and the
 // Keychain entry that encrypts the saved key ("<name> Safe Storage") after app.name, so it
@@ -28,7 +29,8 @@ if (!primary) app.quit();
 
 // Straight to the router: openuncensored.com/api/v1 goes through the website, which ends a request that has
 // sent nothing for 120 s (long non-streamed answers, slow images). That URL still works for older versions.
-const API = "https://api.openuncensored.com/v1";
+// OU_DEV_API (development builds only) points the app at a local stand-in, for tests that break requests.
+const API = (!app.isPackaged && process.env.OU_DEV_API) || "https://api.openuncensored.com/v1";
 const data = (...p) => path.join(app.getPath("userData"), ...p);
 
 // The app's page, and the only one allowed in the window or to use the IPC handlers (security.cjs).
@@ -430,6 +432,17 @@ function codexHome() {
 // runId -> { child, threadId, exited: Promise that settles when the process is gone }
 const runs = new Map();
 
+// A stalled run (run-watch.cjs) is ended and started again from the saved conversation, once; a second stall
+// ends the turn with STALL_MESSAGE. Development builds can shorten the wait to test it.
+const STALL_MS = (!app.isPackaged && Number(process.env.OU_DEV_STALL_MS)) || 120_000;
+const STALL_CHECK_MS = Math.min(15_000, Math.max(1000, Math.floor(STALL_MS / 4)));
+const MAX_STALL_RESTARTS = 1;
+const STALL_CONTINUE = "Continue.";
+const STALL_MESSAGE = "The agent stopped responding, so this task was ended. Send your message again to continue.";
+// Runs the user stopped: never started again (stall restart, busy-conversation retry), even when the Stop
+// lands between one process ending and the next starting.
+const stoppedRuns = new Set();
+
 // ---------------------------------------------------------------------------- live text
 // Codex's JSON events carry a reply only when it is complete, so up to 0.1.42 the app showed nothing
 // while the model wrote and then the whole reply at once. The agent's API requests now go through this
@@ -441,8 +454,15 @@ const runs = new Map();
 // It also reports each reply request's estimated size ("live.size"): when the user switches model, the
 // window says the next reply reads the whole conversation again (the new model has none of it cached).
 
-const relayRuns = new Map(); // runId -> send(event) for runs whose requests go through the relay
+const relayRuns = new Map(); // runId -> { send(event), watch } for runs whose requests go through the relay
 let relayPort = null; // Promise of the port, or of null when the relay could not start
+
+// A relay request gives up when the API has sent nothing for this long: no response yet (the router answers
+// in seconds; reading a ~1M-token prompt takes a couple of minutes) or no next bytes of a streaming reply.
+// Codex then retries, as it does when a connection breaks, instead of waiting forever on a connection that
+// died (a network change, a laptop that slept) while the window shows "Thinking".
+const RELAY_QUIET_MS = (!app.isPackaged && Number(process.env.OU_DEV_RELAY_QUIET_MS)) || 300_000;
+const relayInflight = new Set(); // abort() of every relay request in progress (aborted on wake from sleep)
 
 // The prompt Codex sends when it compacts a long conversation: its summary is not a reply, so it is not shown.
 const COMPACTION_MARKER = Buffer.from("CONTEXT CHECKPOINT COMPACTION");
@@ -450,7 +470,19 @@ const HOP_HEADERS = new Set(["host", "connection", "keep-alive", "content-length
 
 function startRelay() {
   relayPort ??= new Promise((resolve) => {
-    const server = http.createServer(relayRequest);
+    // Every request gets an answer: an exception in the relay used to leave Codex waiting on a request that
+    // would never be answered, with nothing on the wire for the API to see.
+    const server = http.createServer((req, res) =>
+      relayRequest(req, res).catch((e) => {
+        console.error("live text relay request failed", e);
+        try {
+          if (!res.headersSent) res.writeHead(502, { "content-type": "application/json" }).end(JSON.stringify({ error: { message: "The app could not forward this request." } }));
+          else res.destroy();
+        } catch {
+          res.destroy();
+        }
+      }),
+    );
     server.on("error", (e) => {
       console.error("live text relay failed", e);
       resolve(null); // runs then talk to the API directly, as before
@@ -467,61 +499,85 @@ async function relayRequest(req, res) {
     res.writeHead(404).end();
     return;
   }
-  const send = relayRuns.get(runId);
-  const chunks = [];
-  for await (const c of req) chunks.push(c);
-  const body = req.method === "POST" ? trimApprovalFields(Buffer.concat(chunks)) : Buffer.concat(chunks);
-  const headers = {};
-  for (const [k, v] of Object.entries(req.headers)) if (!HOP_HEADERS.has(k) && v !== undefined) headers[k] = v;
+  const relayed = relayRuns.get(runId);
+  const send = relayed?.send;
+  const ended = relayed ? relayed.watch.requestStarted() : () => {}; // the run is waiting on the model
   const ctrl = new AbortController();
-  res.on("close", () => !res.writableFinished && ctrl.abort()); // Codex gave up or was stopped
-  let upstream;
+  let quietTimer = null;
+  let quiet = false;
+  const hush = () => {
+    clearTimeout(quietTimer);
+    quietTimer = setTimeout(() => {
+      quiet = true;
+      ctrl.abort();
+    }, RELAY_QUIET_MS);
+  };
+  const abort = () => ctrl.abort();
+  relayInflight.add(abort);
   try {
-    upstream = await fetch(`${API}/${rest.join("/")}`, {
-      method: req.method,
-      headers,
-      body: ["GET", "HEAD"].includes(req.method) ? undefined : body,
-      signal: ctrl.signal,
-    });
-  } catch {
-    if (!res.headersSent) res.writeHead(502, { "content-type": "application/json" });
-    res.end(JSON.stringify({ error: { message: "Could not reach the OpenUncensored API." } }));
-    return;
-  }
-  const out = {};
-  upstream.headers.forEach((v, k) => !HOP_HEADERS.has(k) && (out[k] = v));
-  res.writeHead(upstream.status, out);
-  // Only replies stream into the window: not errors, and not the summary of a compaction.
-  const reply = send && req.method === "POST" && /\/responses$/.test(req.url) && !body.includes(COMPACTION_MARKER);
-  const tee = reply && upstream.ok;
-  if (reply) send({ type: "live.size", tokens: estimateTokens(body) });
-  if (tee) send({ type: "live.reset" });
-  const decoder = new TextDecoder();
-  let pending = "";
-  try {
-    for await (const chunk of upstream.body ?? []) {
-      if (tee) {
-        pending += decoder.decode(chunk, { stream: true });
-        const lines = pending.split("\n");
-        pending = lines.pop();
-        for (const line of lines) {
-          if (!line.startsWith("data: ")) continue;
-          let ev;
-          try {
-            ev = JSON.parse(line.slice(6));
-          } catch {
-            continue;
-          }
-          if (typeof ev?.delta !== "string" || !ev.delta) continue;
-          if (ev.type === "response.output_text.delta") send({ type: "live.text", text: ev.delta });
-          else if (ev.type === "response.reasoning_summary_text.delta" || ev.type === "response.reasoning_text.delta") send({ type: "live.reasoning", text: ev.delta });
-        }
-      }
-      res.write(chunk);
+    const chunks = [];
+    for await (const c of req) chunks.push(c);
+    const body = req.method === "POST" ? trimApprovalFields(Buffer.concat(chunks)) : Buffer.concat(chunks);
+    const headers = {};
+    for (const [k, v] of Object.entries(req.headers)) if (!HOP_HEADERS.has(k) && v !== undefined) headers[k] = v;
+    res.on("close", () => !res.writableFinished && ctrl.abort()); // Codex gave up or was stopped
+    hush();
+    let upstream;
+    try {
+      upstream = await fetch(`${API}/${rest.join("/")}`, {
+        method: req.method,
+        headers,
+        body: ["GET", "HEAD"].includes(req.method) ? undefined : body,
+        signal: ctrl.signal,
+      });
+    } catch {
+      // 502 and 504 are errors Codex retries.
+      if (!res.headersSent) res.writeHead(quiet ? 504 : 502, { "content-type": "application/json" });
+      res.end(JSON.stringify({ error: { message: quiet ? "The OpenUncensored API did not answer in time." : "Could not reach the OpenUncensored API." } }));
+      return;
     }
-    res.end();
-  } catch {
-    res.destroy(); // Codex sees the stream break and retries, as it would on a direct connection
+    hush();
+    const out = {};
+    upstream.headers.forEach((v, k) => !HOP_HEADERS.has(k) && (out[k] = v));
+    res.writeHead(upstream.status, out);
+    // Only replies stream into the window: not errors, and not the summary of a compaction.
+    const reply = send && req.method === "POST" && /\/responses$/.test(req.url) && !body.includes(COMPACTION_MARKER);
+    const tee = reply && upstream.ok;
+    if (reply) send({ type: "live.size", tokens: estimateTokens(body) });
+    if (tee) send({ type: "live.reset" });
+    const decoder = new TextDecoder();
+    let pending = "";
+    try {
+      for await (const chunk of upstream.body ?? []) {
+        hush();
+        relayed?.watch.activity();
+        if (tee) {
+          pending += decoder.decode(chunk, { stream: true });
+          const lines = pending.split("\n");
+          pending = lines.pop();
+          for (const line of lines) {
+            if (!line.startsWith("data: ")) continue;
+            let ev;
+            try {
+              ev = JSON.parse(line.slice(6));
+            } catch {
+              continue;
+            }
+            if (typeof ev?.delta !== "string" || !ev.delta) continue;
+            if (ev.type === "response.output_text.delta") send({ type: "live.text", text: ev.delta });
+            else if (ev.type === "response.reasoning_summary_text.delta" || ev.type === "response.reasoning_text.delta") send({ type: "live.reasoning", text: ev.delta });
+          }
+        }
+        res.write(chunk);
+      }
+      res.end();
+    } catch {
+      res.destroy(); // Codex sees the stream break and retries, as it would on a direct connection
+    }
+  } finally {
+    clearTimeout(quietTimer);
+    relayInflight.delete(abort);
+    ended();
   }
 }
 
@@ -587,23 +643,43 @@ async function startAgent(win, { runId, threadId, prompt, cwd, model }) {
   // Through the live text relay when it is up; straight to the API (whole replies only) when it is not.
   const port = await startRelay();
   if (port) args.push("-c", `model_providers.openuncensored.base_url="http://127.0.0.1:${port}/${runId}"`);
+  const base = [...args]; // everything but the conversation and the prompt
   if (threadId) args.push("resume", threadId, prompt);
   else args.push(prompt);
   if (threadId) await endRunsOf(threadId);
   const send = (event) => !win.isDestroyed() && win.webContents.send("agent:event", { runId, event });
-  if (port) relayRuns.set(runId, send);
+  // The watch needs the relay: it is how the app sees a model request in flight (run-watch.cjs).
+  const watch = port ? createRunWatch({ stallMs: STALL_MS }) : null;
+  if (port) relayRuns.set(runId, { send, watch });
   if (!threadId) appEvent("app_agent_run", { model });
 
-  // One retry when the conversation is still held: the previous run's process can take a moment to go.
-  const launch = (retried) => {
-    const child = spawn(bin, args, {
+  let stallRestarts = 0;
+  let watchTimer = null;
+  const done = (event) => {
+    clearInterval(watchTimer);
+    relayRuns.delete(runId);
+    send(event);
+  };
+
+  // Starts the run's next process after `ms`, once the conversation's earlier process is gone, unless the
+  // user pressed Stop in the meantime.
+  const relaunch = (runArgs, retried, ms, thread) =>
+    setTimeout(async () => {
+      if (thread) await endRunsOf(thread);
+      if (!stoppedRuns.delete(runId)) launch(runArgs, retried);
+      else done({ type: "run.exited", code: 1, stderr: "" });
+    }, ms);
+
+  // `retried`: one retry when the conversation is still held (the previous run's process can take a moment to go).
+  const launch = (runArgs, retried) => {
+    const child = spawn(bin, runArgs, {
       cwd,
       env: { ...process.env, OU_API_KEY: key, OU_INSTALL_ID: installId(), OU_IMAGE_DIR: cwd, CODEX_HOME: codexHome(), PATH: `${toolsDir}${path.delimiter}${process.env.PATH}` },
       stdio: ["ignore", "pipe", "pipe"],
       windowsHide: true,
     });
     let markExited;
-    const run = { child, threadId, exited: new Promise((r) => (markExited = r)) };
+    const run = { child, threadId: threadId || null, exited: new Promise((r) => (markExited = r)), stalled: false };
     runs.set(runId, run);
     readline.createInterface({ input: child.stdout }).on("line", (line) => {
       let event;
@@ -612,6 +688,7 @@ async function startAgent(win, { runId, threadId, prompt, cwd, model }) {
       } catch {
         return; // not an event line
       }
+      watch?.event(event);
       if (event?.type === "thread.started" && event.thread_id) run.threadId = event.thread_id; // a first run learns its id here
       send(event);
     });
@@ -623,12 +700,27 @@ async function startAgent(win, { runId, threadId, prompt, cwd, model }) {
       finished = true;
       if (runs.get(runId) === run) runs.delete(runId);
       markExited();
-      if (code && !retried && threadId && /already has an active writer/.test(stderr)) {
-        setTimeout(() => endRunsOf(threadId).then(() => launch(true)), 1500);
+      const thread = run.threadId;
+      const userStopped = stoppedRuns.has(runId);
+      if (code && !userStopped && !run.stalled && !retried && thread && /already has an active writer/.test(stderr)) {
+        relaunch(runArgs, true, 1500, thread);
         return;
       }
-      relayRuns.delete(runId);
-      send({ type: "run.exited", code, stderr: code ? stderr : "" });
+      if (run.stalled && !userStopped && stallRestarts < MAX_STALL_RESTARTS) {
+        // Start it again from the saved conversation. A run that never asked the model anything had not
+        // started its turn: the user's message goes again. Otherwise the message is in the conversation
+        // already, and the agent picks up where it stopped.
+        stallRestarts++;
+        const fresh = watch.requests === 0;
+        watch.reset();
+        send({ type: "live.reset" });
+        const again = thread ? [...base, "resume", thread, fresh ? prompt : STALL_CONTINUE] : [...base, prompt];
+        relaunch(again, false, 500, thread);
+        return;
+      }
+      if (run.stalled && !userStopped) send({ type: "error", message: STALL_MESSAGE });
+      stoppedRuns.delete(runId);
+      done({ type: "run.exited", code: run.stalled ? 1 : code, stderr: code && !run.stalled ? stderr : "" });
     };
     // The run ends when the process exits, not when its output pipe closes: processes it started can
     // keep the pipe open. The short wait lets the last output lines arrive first.
@@ -639,7 +731,18 @@ async function startAgent(win, { runId, threadId, prompt, cwd, model }) {
       finish(1);
     });
   };
-  launch(false);
+
+  // A run that waits on nothing and says nothing has stopped (run-watch.cjs): end it, then start it again.
+  if (watch) {
+    watchTimer = setInterval(() => {
+      const run = runs.get(runId);
+      if (!run || run.stalled || run.child.exitCode !== null || run.child.signalCode !== null || !watch.stalled()) return;
+      run.stalled = true;
+      appEvent("app_run_stall", { model, restart: stallRestarts < MAX_STALL_RESTARTS, requests: watch.requests });
+      killRun(run);
+    }, STALL_CHECK_MS);
+  }
+  launch(args, false);
   return { ok: true };
 }
 
@@ -1038,6 +1141,7 @@ function registerIpc() {
   updater.onChange((s) => mainWindow && !mainWindow.isDestroyed() && mainWindow.webContents.send("update:state", { ...s, current: app.getVersion() }));
   ipcMain.handle("agent:start", (_e, opts) => startAgent(senderWindow(_e), opts));
   ipcMain.handle("agent:stop", (_e, runId) => {
+    if (relayRuns.has(runId) || runs.has(runId)) stoppedRuns.add(runId); // cleared when the run reports its exit
     killRun(runs.get(runId));
     return true;
   });
@@ -1089,6 +1193,11 @@ app.whenReady().then(() => {
   if (freshInstall) appEvent("app_install");
   appEvent("app_launch");
   updater.start({ isBusy: () => runs.size > 0 || streams.size > 0 });
+  // After the computer sleeps, the agent's model requests sit on connections that died with the network: end
+  // them so the agent retries at once instead of waiting out RELAY_QUIET_MS on "Thinking".
+  powerMonitor.on("resume", () => {
+    for (const abort of relayInflight) abort();
+  });
 });
 // Agent tasks and chat streams report to the window that started them, so they stop when it closes
 // (Mac; the conversation keeps what was done, and sending again carries on) and when the app quits.
