@@ -98,6 +98,7 @@ export interface Conversation {
   branchedFrom?: { id: string; title: string }; // made with "Branch from here" / "Edit in a branch"
   draft?: string; // text to put in the composer when the conversation opens (an edited or rewound message)
   shared?: { id: string; url: string; turns: number }; // its public link (Share), and how many turns it had then
+  contextTokens?: number; // estimated size of its last request to the model (the relay's "live.wait"), for the model-switch note
   turns: Turn[];
   updated: number;
 }

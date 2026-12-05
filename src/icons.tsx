@@ -29,6 +29,7 @@ export const VideoIcon = (p: P) => base(<><rect x="3.5" y="6.5" width="12" heigh
 // A pushpin: pin a conversation to the top of the sidebar.
 export const Pin = (p: P) => base(<path d="M9 4h6l-1 6 3 3v1H7v-1l3-3-1-6zM12 14v6" />, p);
 // A counter-clockwise arrow: rewind a conversation to one of the user's messages.
+export const Clock = (p: P) => base(<><circle cx="12" cy="12" r="8.5" /><path d="M12 7.5V12l3 2" /></>, p);
 export const Rewind = (p: P) => base(<><path d="M4 12a8 8 0 1 0 2.34-5.66L4 8.5" /><path d="M4 4v4.5h4.5" /></>, p);
 export const Pencil = (p: P) => base(<path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16zM13.5 6.5l4 4" />, p);
 export const Chat = (p: P) => base(<path d="M5.5 5h13A1.5 1.5 0 0 1 20 6.5v8a1.5 1.5 0 0 1-1.5 1.5H10l-4.5 3.5V16a1.5 1.5 0 0 1-1.5-1.5v-8A1.5 1.5 0 0 1 5.5 5z" />, p);

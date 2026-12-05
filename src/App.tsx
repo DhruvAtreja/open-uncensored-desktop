@@ -1,5 +1,5 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ArrowUp, Chat, Check, ChevronRight, File, Folder, Gear, Globe, ImageIcon, Link, Pencil, Pin, Plus, Rewind, Search, Share, Sidebar, Spinner, Square, Terminal, Trash, VideoIcon, X } from "./icons";
+import { ArrowUp, Chat, Check, ChevronRight, Clock, File, Folder, Gear, Globe, ImageIcon, Link, Pencil, Pin, Plus, Rewind, Search, Share, Sidebar, Spinner, Square, Terminal, Trash, VideoIcon, X } from "./icons";
 import {
   agentError,
   type AgentItem,
@@ -832,6 +832,7 @@ function Composer({
   onSend,
   onStop,
   picker,
+  note,
 }: {
   busy: boolean;
   draft: string;
@@ -839,6 +840,7 @@ function Composer({
   onSend: (text: string) => void;
   onStop: () => void;
   picker: React.ReactNode;
+  note?: React.ReactNode; // one line above the message box (the model-switch note)
 }) {
   const box = useRef<HTMLTextAreaElement>(null);
   useEffect(() => {
@@ -975,6 +977,12 @@ function Composer({
   return (
     <div className="px-6 pb-4 pt-2">
       <div className="mx-auto max-w-[760px]">
+        {note && (
+          <p data-note="model-switch" className="mb-2 flex items-start gap-1.5 px-1 text-[12px] leading-snug text-fg-3">
+            <Clock className="mt-px h-3.5 w-3.5 shrink-0" />
+            <span>{note}</span>
+          </p>
+        )}
         <div
           className={`rounded-[16px] border transition-colors ${dragging ? "border-tint/40 bg-field-drop" : "border-field-line bg-ink-4 focus-within:border-field-focus"}`}
         >
@@ -1192,6 +1200,12 @@ function useAgentRuns(update: Update, onSpent: () => void, convos: Conversation[
         };
         const type = event.type as string;
         const item = (event.item ?? {}) as Record<string, unknown>;
+        if (type === "live.size") {
+          // The conversation's size as the model reads it, for the note shown when the user switches model.
+          const tokens = Math.max(0, Math.round(Number(event.tokens) || 0));
+          if (tokens) update(convoId, (c) => (c.contextTokens === tokens ? c : { ...c, contextTokens: tokens }));
+          return;
+        }
         if (type.startsWith("live.")) {
           // After Stop, the text that was on screen is kept as it was (see stop): nothing more is added.
           if (stopped.current.has(runId)) return;
@@ -1414,6 +1428,11 @@ function AgentView({
   const stop = () => runs.stop(convo.id);
 
   const modelName = (id?: string) => models.find((m) => m.id === id)?.name ?? id ?? "";
+  // A model picked mid-conversation has none of it cached: its first reply reads the whole conversation
+  // again at the full rate, which takes a while on a long one (feedback fb_50da63bd5257: a customer stopped
+  // such a reply as it was about to start, and paid for the reading). Said beside the picker until it is sent.
+  const lastModel = convo.turns.findLast((t) => t.role === "assistant")?.model;
+  const switched = !busy && Boolean(lastModel) && lastModel !== convo.model && (convo.contextTokens ?? Infinity) >= SWITCH_NOTE_TOKENS;
   const lastItems = convo.turns[convo.turns.length - 1]?.items ?? [];
   const running = lastItems.findLast((i) => i.kind === "command" && i.running) as Extract<AgentItem, { kind: "command" }> | undefined;
   const drawing = lastItems.some((i) => i.kind === "image" && i.running);
@@ -1552,11 +1571,21 @@ function AgentView({
         setDraft={setDraft}
         onSend={send}
         onStop={stop}
+        note={
+          switched && (
+            <>New model: the next reply reads the whole conversation again{convo.contextTokens ? ` (~${tokenCount(convo.contextTokens)} tokens)` : ""} and may take longer to start.</>
+          )
+        }
         picker={<ModelPicker value={convo.model} models={models} onChange={(m) => update(convo.id, (c) => ({ ...c, model: m, modelPicked: true }))} />}
       />
     </>
   );
 }
+
+// 147000 -> "147k", 4200 -> "4.2k".
+const tokenCount = (n: number) => (n < 1000 ? String(n) : n < 10000 ? `${(n / 1000).toFixed(1).replace(/\.0$/, "")}k` : `${Math.round(n / 1000)}k`);
+// Below this a re-read takes about a second: the model-switch note would only be noise.
+const SWITCH_NOTE_TOKENS = 20000;
 
 // Shell wrappers Codex adds around a command: /bin/zsh -lc on Mac, PowerShell -Command on Windows.
 const cleanCommand = (cmd: string) =>

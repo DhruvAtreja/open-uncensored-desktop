@@ -12,7 +12,7 @@ const readline = require("node:readline");
 const updater = require("./updater.cjs");
 const { ALLOWED_PERMISSIONS, appPagePolicy, guardIpc, isWebUrl } = require("./security.cjs");
 const { hasOddChars, safeFileName } = require("./plain-path.cjs");
-const { trimApprovalFields } = require("./relay-body.cjs");
+const { trimApprovalFields, estimateTokens } = require("./relay-body.cjs");
 
 // The app was called "Open Uncensored" until 0.1.8. Electron names the data folder and the
 // Keychain entry that encrypts the saved key ("<name> Safe Storage") after app.name, so it
@@ -437,6 +437,9 @@ const runs = new Map();
 // approval fields, see relay-body.cjs), passes the response back byte for byte, and on the way reports the
 // streamed text and reasoning to the window ("live.*" events). The key stays in Codex's own Authorization
 // header; the relay adds nothing, so it is useless to anyone else.
+//
+// It also reports each reply request's estimated size ("live.size"): when the user switches model, the
+// window says the next reply reads the whole conversation again (the new model has none of it cached).
 
 const relayRuns = new Map(); // runId -> send(event) for runs whose requests go through the relay
 let relayPort = null; // Promise of the port, or of null when the relay could not start
@@ -489,7 +492,9 @@ async function relayRequest(req, res) {
   upstream.headers.forEach((v, k) => !HOP_HEADERS.has(k) && (out[k] = v));
   res.writeHead(upstream.status, out);
   // Only replies stream into the window: not errors, and not the summary of a compaction.
-  const tee = send && req.method === "POST" && upstream.ok && /\/responses$/.test(req.url) && !body.includes(COMPACTION_MARKER);
+  const reply = send && req.method === "POST" && /\/responses$/.test(req.url) && !body.includes(COMPACTION_MARKER);
+  const tee = reply && upstream.ok;
+  if (reply) send({ type: "live.size", tokens: estimateTokens(body) });
   if (tee) send({ type: "live.reset" });
   const decoder = new TextDecoder();
   let pending = "";

@@ -2,7 +2,7 @@
 // everything else passes through untouched.   node scripts/relay-body-test.cjs
 "use strict";
 const assert = require("node:assert/strict");
-const { trimApprovalFields, APPROVAL_FIELDS } = require("../electron/relay-body.cjs");
+const { trimApprovalFields, APPROVAL_FIELDS, estimateTokens } = require("../electron/relay-body.cjs");
 
 let passed = 0;
 const test = (name, fn) => {
@@ -57,6 +57,30 @@ test("bodies that are not JSON tool requests pass through as the same bytes", ()
     assert.equal(trimApprovalFields(body), body, raw);
   }
   assert.equal(trimApprovalFields(undefined), undefined);
+});
+
+// estimateTokens: the conversation size the model-switch note shows.
+const convo = (text, extra = []) =>
+  Buffer.from(JSON.stringify({ model: "kimi-k3.1", instructions: "x".repeat(4000), tools: CODEX_TOOLS, input: [{ type: "message", role: "user", content: [{ type: "input_text", text }] }, ...extra], stream: true }));
+test("tokens grow with the conversation at about 4 characters a token", () => {
+  const small = estimateTokens(convo("hi"));
+  const big = estimateTokens(convo("y".repeat(400000)));
+  assert.ok(small > 1000 && small < 3000, String(small)); // instructions + tools
+  assert.ok(Math.abs(big - small - 100000) < 50, String(big - small));
+});
+test("an attached image counts as ~1,000 tokens, not its base64 length", () => {
+  const image = { type: "message", role: "user", content: [{ type: "input_image", image_url: `data:image/png;base64,${"A".repeat(300000)}` }] };
+  const added = estimateTokens(convo("hi", [image])) - estimateTokens(convo("hi"));
+  assert.ok(added >= 1000 && added < 1010, String(added)); // plus a few for "message", "user", "input_image"
+});
+test("encrypted reasoning is not counted", () => {
+  const reasoning = { type: "reasoning", summary: [], encrypted_content: "Z".repeat(80000) };
+  const added = estimateTokens(convo("hi", [reasoning])) - estimateTokens(convo("hi"));
+  assert.ok(added >= 0 && added < 5, String(added)); // just "reasoning"
+});
+test("bodies that are not JSON give 0", () => {
+  for (const raw of ["", "not json", '{"broken":', "[1,2]"]) assert.equal(estimateTokens(Buffer.from(raw)), 0, raw);
+  assert.equal(estimateTokens(undefined), 0);
 });
 
 console.log(`\n${passed} passed${process.exitCode ? ", some FAILED" : ""}`);

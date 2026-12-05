@@ -37,4 +37,42 @@ function trimApprovalFields(body) {
   return changed ? Buffer.from(JSON.stringify(json)) : body;
 }
 
-module.exports = { trimApprovalFields, APPROVAL_FIELDS };
+// Roughly how many tokens the model has to read before it can answer a request: the instructions, the
+// tools and the whole conversation, at about 4 characters a token, and ~1,000 tokens for each attached
+// image (sent as a data: URL, whose characters are not tokens). Reasoning the API returned encrypted is
+// not counted. Only for telling the user how much a model switch makes the next reply read again (main.cjs
+// relayRequest, "live.size"): billing uses the API's own count.
+const CHARS_PER_TOKEN = 4;
+const IMAGE_TOKENS = 1000;
+
+/** The estimated prompt tokens of a /responses request body, or 0 when it is not one. */
+function estimateTokens(body) {
+  if (!body || !body.length || body[0] !== 0x7b /* { */) return 0;
+  let json;
+  try {
+    json = JSON.parse(body.toString("utf8"));
+  } catch {
+    return 0;
+  }
+  if (!json || typeof json !== "object") return 0;
+  let chars = 0;
+  let images = 0;
+  const walk = (value, key) => {
+    if (typeof value === "string") {
+      if (key === "encrypted_content") return;
+      if (value.startsWith("data:") && /^data:[\w/+.-]+;base64,/.test(value.slice(0, 80))) images++;
+      else chars += value.length;
+    } else if (Array.isArray(value)) {
+      for (const v of value) walk(v, key);
+    } else if (value && typeof value === "object") {
+      for (const [k, v] of Object.entries(value)) walk(v, k);
+    }
+  };
+  walk(json.instructions);
+  walk(json.input);
+  // Tool definitions reach the model as their JSON schema, names and all.
+  if (Array.isArray(json.tools)) chars += JSON.stringify(json.tools).length;
+  return Math.round(chars / CHARS_PER_TOKEN) + images * IMAGE_TOKENS;
+}
+
+module.exports = { trimApprovalFields, APPROVAL_FIELDS, estimateTokens };
