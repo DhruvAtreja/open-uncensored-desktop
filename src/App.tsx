@@ -1522,7 +1522,7 @@ function AgentView({
                 {(t.items ?? []).map((it) => (
                   <AgentItemView key={it.id} item={it} />
                 ))}
-                {busy && i === convo.turns.length - 1 && live.reasoning && <AgentItemView item={{ kind: "reasoning", id: "live-reasoning", text: live.reasoning }} />}
+                {busy && i === convo.turns.length - 1 && live.reasoning && <AgentItemView live item={{ kind: "reasoning", id: "live-reasoning", text: live.reasoning }} />}
                 {busy && i === convo.turns.length - 1 && live.text && <AgentItemView item={{ kind: "message", id: "live-text", text: live.text }} />}
                 {busy && i === convo.turns.length - 1 && !streaming && (
                   <div className="flex items-center gap-2 py-1 text-[12.5px] text-fg-3">
@@ -1595,7 +1595,16 @@ const cleanCommand = (cmd: string) =>
     .replace(/^(["'])([\s\S]*)\1$/, "$2");
 
 // Memoized: while a reply streams, the conversation re-renders every 40 ms, and finished items have not changed.
-const AgentItemView = memo(function AgentItemView({ item }: { item: AgentItem }) {
+// While a reply is still being written, the collapsed "Thought:" line shows the END of the thinking so far: the first
+// line never changes during a long think (Kimi can reason for 2+ minutes), which looked like a stuck chat to users
+// (2026-12-05 feedback: "one of the Kimi chats stops responding while using up tokens; the status says thinking").
+function latestThought(text: string): string {
+  const lines = text.split("\n").filter((l) => l.trim());
+  const last = (lines[lines.length - 1] ?? "").trim();
+  return last.length > 140 ? `…${last.slice(-140)}` : last;
+}
+
+const AgentItemView = memo(function AgentItemView({ item, live = false }: { item: AgentItem; live?: boolean }) {
   const [open, setOpen] = useState(false);
   switch (item.kind) {
     case "message":
@@ -1604,7 +1613,7 @@ const AgentItemView = memo(function AgentItemView({ item }: { item: AgentItem })
       return (
         <button onClick={() => setOpen(!open)} className="group flex items-start gap-1.5 text-left text-[12.5px] text-fg-3 hover:text-fg-2">
           <ChevronRight className={`mt-[3px] h-3 w-3 shrink-0 transition-transform ${open ? "rotate-90" : ""}`} />
-          <span className={open ? "whitespace-pre-wrap leading-relaxed" : "line-clamp-1"}>{open ? item.text : `Thought: ${item.text}`}</span>
+          <span className={open ? "whitespace-pre-wrap leading-relaxed" : "line-clamp-1"}>{open ? item.text : `Thought: ${live ? latestThought(item.text) : item.text}`}</span>
         </button>
       );
     case "command": {
