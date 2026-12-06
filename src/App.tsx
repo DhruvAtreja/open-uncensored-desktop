@@ -40,6 +40,7 @@ const titleOf = (prompt: string) => {
 };
 import logo from "./logo.svg";
 import { ModelPicker } from "./ModelPicker";
+import { PluginsSettings, SkillsSettings } from "./Extensions";
 
 // Drives tools reliably through the agent; the default for new conversations.
 // Windows draws its minimize/maximize/close buttons over the right of the 52px header; Mac puts its
@@ -2077,7 +2078,10 @@ function Settings({
   const device = WIN ? "PC" : "Mac";
   return (
     <div className="fixed inset-0 z-30 flex items-center justify-center bg-scrim backdrop-blur-[2px]" onClick={onClose}>
-      <div className="w-full max-w-[420px] rounded-2xl border border-tint/10 bg-panel p-6 shadow-2xl" onClick={(e) => e.stopPropagation()}>
+      <div
+        className="scroll-thin max-h-[calc(100vh-48px)] w-full max-w-[440px] overflow-y-auto rounded-2xl border border-tint/10 bg-panel p-6 shadow-2xl"
+        onClick={(e) => e.stopPropagation()}
+      >
         <div className="flex items-center justify-between">
           <h2 className="text-[16px] font-semibold">Settings</h2>
           <button onClick={onClose} className="rounded-md p-1 text-fg-3 hover:bg-tint/[0.07] hover:text-fg">
@@ -2121,6 +2125,10 @@ function Settings({
         <PromoCode onKey={onKey} />
         <p id="appearance-label" className="mb-2.5 mt-5 text-[13px] font-medium">Appearance</p>
         <ThemePicker />
+        <p className="mb-1.5 mt-5 text-[13px] font-medium">Skills</p>
+        <SkillsSettings />
+        <p className="mb-1.5 mt-5 text-[13px] font-medium">Plugins</p>
+        <PluginsSettings />
         {confirmRemove ? (
           <div className="mt-6 rounded-xl border border-bad/30 bg-bad/[0.06] p-4">
             <p className="text-[13px] font-medium">Remove your key from this {device}?</p>

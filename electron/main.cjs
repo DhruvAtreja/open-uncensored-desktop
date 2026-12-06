@@ -14,6 +14,7 @@ const { ALLOWED_PERMISSIONS, appPagePolicy, guardIpc, isWebUrl } = require("./se
 const { hasOddChars, safeFileName } = require("./plain-path.cjs");
 const { trimApprovalFields, estimateTokens } = require("./relay-body.cjs");
 const { createRunWatch } = require("./run-watch.cjs");
+const ext = require("./extensions.cjs");
 
 // The app was called "Open Uncensored" until 0.1.8. Electron names the data folder and the
 // Keychain entry that encrypts the saved key ("<name> Safe Storage") after app.name, so it
@@ -357,7 +358,8 @@ function codexHome() {
       "(Set-Content, Get-ChildItem, here-strings @' '@), and Windows paths. Do not use bash heredocs (<<EOF), cat > file or && chains " +
       "that PowerShell 5 rejects; to write a file, pipe a here-string to Set-Content (@'...'@ | Set-Content -Path f -Encoding utf8).\n"
     : "";
-  fs.writeFileSync(prompt, fs.readFileSync(path.join(__dirname, "agent-prompt.md"), "utf8") + windowsNote);
+  // The user's own skills (Settings > Skills, extensions.cjs): listed with their paths for the agent to read.
+  fs.writeFileSync(prompt, fs.readFileSync(path.join(__dirname, "agent-prompt.md"), "utf8") + windowsNote + ext.skillsPrompt(ext.listSkills(skillsDir())));
   fs.writeFileSync(
     path.join(home, "config.toml"),
     [
@@ -424,10 +426,23 @@ function codexHome() {
       "startup_timeout_sec = 20",
       "tool_timeout_sec = 60",
       "",
+      // The user's own plugins (Settings > Plugins, extensions.cjs): MCP servers; their secrets come by environment.
+      ext.pluginsToml(ext.listPlugins(pluginsFile()), { isWin: IS_WIN }),
     ].join("\n"),
   );
   return home;
 }
+
+// ---------------------------------------------------------------------------- skills and plugins
+// Settings > Skills and Settings > Plugins (extensions.cjs). Plugin secrets (environment values, URL tokens) are
+// encrypted with the OS keychain like the old key file; without it they are only base64 (never shown again).
+const skillsDir = () => data("skills");
+const pluginsFile = () => data("plugins.json");
+const crypt = {
+  encrypt: (v) => (safeStorage.isEncryptionAvailable() ? "k:" + safeStorage.encryptString(v).toString("base64") : "p:" + Buffer.from(v).toString("base64")),
+  decrypt: (v) =>
+    v.startsWith("k:") ? safeStorage.decryptString(Buffer.from(v.slice(2), "base64")) : Buffer.from(v.slice(2), "base64").toString("utf8"),
+};
 
 // runId -> { child, threadId, exited: Promise that settles when the process is gone }
 const runs = new Map();
@@ -674,7 +689,15 @@ async function startAgent(win, { runId, threadId, prompt, cwd, model }) {
   const launch = (runArgs, retried) => {
     const child = spawn(bin, runArgs, {
       cwd,
-      env: { ...process.env, OU_API_KEY: key, OU_INSTALL_ID: installId(), OU_IMAGE_DIR: cwd, CODEX_HOME: codexHome(), PATH: `${toolsDir}${path.delimiter}${process.env.PATH}` },
+      env: {
+        ...process.env,
+        ...ext.pluginEnv(pluginsFile(), crypt), // the user's plugin secrets (Settings > Plugins)
+        OU_API_KEY: key,
+        OU_INSTALL_ID: installId(),
+        OU_IMAGE_DIR: cwd,
+        CODEX_HOME: codexHome(),
+        PATH: `${toolsDir}${path.delimiter}${process.env.PATH}`,
+      },
       stdio: ["ignore", "pipe", "pipe"],
       windowsHide: true,
     });
@@ -982,6 +1005,30 @@ function registerIpc() {
     return Boolean(key);
   });
   ipcMain.handle("theme:get", () => readTheme());
+  // Settings > Skills and Plugins (extensions.cjs). Errors come back as {error} for the form to show.
+  const tryIt = (fn) => {
+    try {
+      return fn();
+    } catch (e) {
+      return { error: String(e.message || e) };
+    }
+  };
+  ipcMain.handle("skills:list", () => ext.listSkills(skillsDir()));
+  ipcMain.handle("skills:import", async (e) => {
+    const r = await openDialog(e, ["openDirectory"]);
+    if (r.canceled || !r.filePaths[0]) return null;
+    return tryIt(() => ({ skill: ext.importSkillFolder(r.filePaths[0], skillsDir()) }));
+  });
+  ipcMain.handle("skills:create", (_e, form) => tryIt(() => ({ skill: ext.createSkill(skillsDir(), form || {}) })));
+  ipcMain.handle("skills:remove", (_e, slug) => ext.removeSkill(skillsDir(), slug));
+  ipcMain.handle("skills:show", () => {
+    fs.mkdirSync(skillsDir(), { recursive: true });
+    return shell.openPath(skillsDir());
+  });
+  ipcMain.handle("plugins:list", () => ext.listPlugins(pluginsFile()));
+  ipcMain.handle("plugins:save", (_e, form) => tryIt(() => ({ plugin: ext.savePlugin(pluginsFile(), form || {}, crypt) })));
+  ipcMain.handle("plugins:remove", (_e, name) => ext.removePlugin(pluginsFile(), String(name)));
+  ipcMain.handle("plugins:enable", (_e, name, on) => ext.setPluginEnabled(pluginsFile(), String(name), Boolean(on)));
   ipcMain.handle("theme:set", (_e, theme) => writeTheme(theme));
   ipcMain.handle("models:cache:get", () => readModelsCache());
   ipcMain.handle("models:cache:set", (_e, list) => writeModelsCache(list));

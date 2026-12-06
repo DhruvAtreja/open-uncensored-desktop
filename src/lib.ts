@@ -113,6 +113,11 @@ export interface UpdateState {
 // Settings > Appearance. "dark" is the default; "system" follows the OS (electron/main.cjs, nativeTheme.themeSource).
 export type Theme = "system" | "light" | "dark";
 
+// Settings > Skills and Plugins (electron/extensions.cjs).
+export type Skill = { slug: string; name: string; description: string; path: string };
+export type Plugin = { name: string; kind: "command" | "url"; command?: string; args?: string[]; env?: string[]; url?: string; hasToken?: boolean; enabled: boolean };
+export type PluginForm = { name: string; kind: "command" | "url"; command?: string; env?: string; url?: string; token?: string };
+
 declare global {
   interface Window {
     ou: {
@@ -125,6 +130,15 @@ declare global {
       swapKey(): Promise<string | null>;
       getTheme(): Promise<Theme>;
       setTheme(theme: Theme): Promise<Theme>;
+      listSkills(): Promise<Skill[]>;
+      importSkill(): Promise<{ skill?: Skill; error?: string } | null>;
+      createSkill(form: { name: string; description: string; instructions: string }): Promise<{ skill?: Skill; error?: string }>;
+      removeSkill(slug: string): Promise<boolean>;
+      showSkills(): Promise<string>;
+      listPlugins(): Promise<Plugin[]>;
+      savePlugin(form: PluginForm): Promise<{ plugin?: Plugin; error?: string }>;
+      removePlugin(name: string): Promise<boolean>;
+      enablePlugin(name: string, on: boolean): Promise<boolean>;
       getModelsCache(): Promise<ModelInfo[]>;
       setModelsCache(list: ModelInfo[]): Promise<void>;
       getBalanceCache(): Promise<{ usd: number; promo: boolean; at?: number } | null>;
