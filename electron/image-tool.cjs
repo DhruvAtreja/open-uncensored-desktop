@@ -14,7 +14,9 @@ const readline = require("node:readline");
 const { findFile } = require("./plain-path.cjs");
 
 const API = process.env.OU_API_BASE || "https://api.openuncensored.com/v1";
-const DEFAULT_MODEL = "z-image-turbo";
+// Qwen by default for new pictures and edits (Dhruv, 2026-12-05: "if the user asks to generate an image, then they should use
+// the Qwen by default, but they should also ask the user if they want to try other models"). Until then z-image-turbo.
+const DEFAULT_MODEL = "qwen-image-3-uncensored";
 const DEFAULT_EDIT_MODEL = "qwen-image-3-edit"; // when reference images are given (best in Dhruv's tests, 2026-11-12)
 const MAX_REF_BYTES = 20 * 1024 * 1024;
 const SIZES = ["1024x1024", "1024x1536", "1536x1024", "1024x1792", "1792x1024", "512x512"];
@@ -33,7 +35,9 @@ const TOOLS = [
     description:
       "Generate images from a text prompt with an uncensored image model (adult content allowed; nothing involving minors or real people without consent). " +
       "Saves the images as files in the working folder (or `directory`) and returns their paths. Each image is billed to the user's OpenUncensored credits, about $0.01 to $0.04. " +
-      "Call list_image_models to see every model. Good picks: z-image-turbo (fast photoreal, default), lustify-v8 (explicit photo), " +
+      "Call list_image_models to see every model. Use qwen-image-3-uncensored for new pictures unless the user names another model (the default: high detail at 1K or 2K). " +
+      "After returning the pictures, ask the user in one short line whether they want to try other models, naming two or three that suit the request. " +
+      "Other good picks: z-image-turbo (fast photoreal, cheapest), lustify-v8 (explicit photo), " +
       "wai-illustrious (anime; start the prompt with 'masterpiece, best quality'), pony-diffusion-v6 (stylised; start with 'score_9, score_8_up, score_7_up'), chroma (strong prompt following). " +
       "To keep a character, person or object from existing pictures (same face and outfit in a new scene, a new pose, a restyle), pass their file paths as reference_images: " +
       "the default model is then qwen-image-3-edit (the best edits, high detail, up to 3 references). Use qwen-image-3-edit for every edit, adult and explicit ones included, unless the user names another model: " +

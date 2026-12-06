@@ -1272,7 +1272,7 @@ function useAgentRuns(update: Update, onSpent: () => void, convos: Conversation[
               const files = result.structured_content?.files ?? [];
               const text = (result.content ?? []).map((c) => c.text ?? "").join("\n");
               const error = (item.error as { message?: string } | null)?.message ?? (item.status === "failed" || (!files.length && type === "item.completed") ? text || "Image generation failed." : "");
-              put({ kind: "image", id, prompt: String(args.prompt ?? ""), model: String(result.structured_content?.model ?? args.model ?? (Array.isArray(args.reference_images) && args.reference_images.length ? "qwen-image-3-edit" : "z-image-turbo")), files, error, running: type !== "item.completed" });
+              put({ kind: "image", id, prompt: String(args.prompt ?? ""), model: String(result.structured_content?.model ?? args.model ?? (Array.isArray(args.reference_images) && args.reference_images.length ? "qwen-image-3-edit" : "qwen-image-3-uncensored")), files, error, running: type !== "item.completed" });
               break;
             }
             case "error":
