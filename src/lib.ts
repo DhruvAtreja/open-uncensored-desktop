@@ -222,6 +222,15 @@ marked.use({
       const url = webUrl(href);
       return url ? `<a href="${escape(url)}" target="_blank" rel="noopener noreferrer">${text}</a>` : text;
     },
+    // Never load a picture from the web by itself: an image's address can carry data out (a page the agent read
+    // could make the model write the key into one, advisory GHSA-wwm9-6q5v-53g5), and the window's CSP allows no
+    // remote images anyway. It shows as a link to open in the browser, naming the site it comes from.
+    image({ href, text }) {
+      const url = webUrl(href);
+      if (!url) return escape(text || "");
+      const host = new URL(url).host;
+      return `<a href="${escape(url)}" target="_blank" rel="noopener noreferrer">${escape(text ? `Image: ${text}` : "Image")} (${escape(host)})</a>`;
+    },
     // Models often put a URL in backticks, and code is never linked: a code span that is just one http(s)
     // URL is a link too (same rules as above), still shown as code. Anything else renders as plain code.
     codespan({ text }) {

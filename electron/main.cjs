@@ -13,6 +13,7 @@ const updater = require("./updater.cjs");
 const { ALLOWED_PERMISSIONS, appPagePolicy, guardIpc, isWebUrl } = require("./security.cjs");
 const { hasOddChars, safeFileName } = require("./plain-path.cjs");
 const { trimApprovalFields, estimateTokens } = require("./relay-body.cjs");
+const { turnReadWeb, createStreamGuard } = require("./agent-guard.cjs");
 const { createRunWatch } = require("./run-watch.cjs");
 const ext = require("./extensions.cjs");
 
@@ -52,9 +53,16 @@ const KEY_FILE = "api-key";
 const LEGACY_KEY_FILE = "key.bin";
 let keyCache;
 
+// On Windows a saved key is encrypted for the user account (DPAPI through safeStorage, which never prompts), so a
+// program that only reads files cannot take it (advisory GHSA-wwm9-6q5v-53g5). On macOS it stays a user-only file:
+// the Keychain would ask for the login password after every update, as above.
+const SEALED = "dpapi:";
+const seal = (key) => (IS_WIN && safeStorage.isEncryptionAvailable() ? SEALED + safeStorage.encryptString(key).toString("base64") : key);
+const unseal = (text) => (text.startsWith(SEALED) ? safeStorage.decryptString(Buffer.from(text.slice(SEALED.length), "base64")) : text);
+
 function saveKeyFile(key) {
   const file = data(KEY_FILE);
-  fs.writeFileSync(file, key, { mode: 0o600 });
+  fs.writeFileSync(file, seal(key), { mode: 0o600 });
   fs.chmodSync(file, 0o600); // writeFileSync keeps the mode of a file that already exists
 }
 
@@ -62,7 +70,9 @@ function readKey() {
   if (!app.isPackaged && process.env.OU_DEV_KEY) return process.env.OU_DEV_KEY; // development only
   if (keyCache !== undefined) return keyCache;
   try {
-    keyCache = fs.readFileSync(data(KEY_FILE), "utf8").trim() || null;
+    const stored = fs.readFileSync(data(KEY_FILE), "utf8").trim();
+    keyCache = (stored && unseal(stored).trim()) || null;
+    if (keyCache && !stored.startsWith(SEALED) && seal(keyCache) !== keyCache) saveKeyFile(keyCache); // seal a plain one
     return keyCache;
   } catch {}
   try {
@@ -85,7 +95,8 @@ const PREVIOUS_KEY_FILE = "api-key.previous";
 
 function readPreviousKey() {
   try {
-    return fs.readFileSync(data(PREVIOUS_KEY_FILE), "utf8").trim() || null;
+    const stored = fs.readFileSync(data(PREVIOUS_KEY_FILE), "utf8").trim();
+    return (stored && unseal(stored).trim()) || null;
   } catch {
     return null;
   }
@@ -94,7 +105,7 @@ function readPreviousKey() {
 function savePreviousKey(key) {
   const file = data(PREVIOUS_KEY_FILE);
   if (!key) return fs.rmSync(file, { force: true });
-  fs.writeFileSync(file, key, { mode: 0o600 });
+  fs.writeFileSync(file, seal(key), { mode: 0o600 });
   fs.chmodSync(file, 0o600);
 }
 
@@ -403,7 +414,7 @@ function codexHome() {
       `command = ${JSON.stringify(process.execPath)}`,
       `args = [${JSON.stringify(imageToolPath())}]`,
       'env = { ELECTRON_RUN_AS_NODE = "1" }',
-      'env_vars = ["OU_API_KEY", "OU_IMAGE_DIR", "OU_INSTALL_ID"]',
+      'env_vars = ["OU_API_KEY", "OU_API_BASE", "OU_IMAGE_DIR", "OU_INSTALL_ID"]',
       "startup_timeout_sec = 20",
       "tool_timeout_sec = 300",
       "",
@@ -413,7 +424,7 @@ function codexHome() {
       `command = ${JSON.stringify(process.execPath)}`,
       `args = [${JSON.stringify(videoToolPath())}]`,
       'env = { ELECTRON_RUN_AS_NODE = "1" }',
-      'env_vars = ["OU_API_KEY", "OU_IMAGE_DIR", "OU_INSTALL_ID"]',
+      'env_vars = ["OU_API_KEY", "OU_API_BASE", "OU_IMAGE_DIR", "OU_INSTALL_ID"]',
       "startup_timeout_sec = 20",
       "tool_timeout_sec = 900",
       "",
@@ -422,7 +433,7 @@ function codexHome() {
       `command = ${JSON.stringify(process.execPath)}`,
       `args = [${JSON.stringify(webToolPath())}]`,
       'env = { ELECTRON_RUN_AS_NODE = "1" }',
-      'env_vars = ["OU_API_KEY", "OU_INSTALL_ID"]',
+      'env_vars = ["OU_API_KEY", "OU_API_BASE", "OU_INSTALL_ID"]',
       "startup_timeout_sec = 20",
       "tool_timeout_sec = 60",
       "",
@@ -515,6 +526,13 @@ async function relayRequest(req, res) {
     return;
   }
   const relayed = relayRuns.get(runId);
+  // Only a run's own token opens the relay (any local program could otherwise spend the key through it).
+  const auth = req.headers.authorization || "";
+  if (!relayed || !relayed.token || auth !== `Bearer ${relayed.token}`) {
+    for await (const _ of req); // drain the body
+    res.writeHead(relayed ? 401 : 410, { "content-type": "application/json" }).end(JSON.stringify({ error: { message: relayed ? "This request does not belong to an agent run of this app." : "This agent run has ended." } }));
+    return;
+  }
   const send = relayed?.send;
   const ended = relayed ? relayed.watch.requestStarted() : () => {}; // the run is waiting on the model
   const ctrl = new AbortController();
@@ -535,6 +553,7 @@ async function relayRequest(req, res) {
     const body = req.method === "POST" ? trimApprovalFields(Buffer.concat(chunks)) : Buffer.concat(chunks);
     const headers = {};
     for (const [k, v] of Object.entries(req.headers)) if (!HOP_HEADERS.has(k) && v !== undefined) headers[k] = v;
+    headers.authorization = `Bearer ${relayed.key}`; // the run's token stays here, the API gets the account key
     res.on("close", () => !res.writableFinished && ctrl.abort()); // Codex gave up or was stopped
     hush();
     let upstream;
@@ -558,6 +577,30 @@ async function relayRequest(req, res) {
     // Only replies stream into the window: not errors, and not the summary of a compaction.
     const reply = send && req.method === "POST" && /\/responses$/.test(req.url) && !body.includes(COMPACTION_MARKER);
     const tee = reply && upstream.ok;
+    // Every reply's tool calls are checked before Codex acts on them (agent-guard.cjs): none may carry the key, and
+    // in a turn that read a web page, none may do what a page has no business asking for.
+    const guard =
+      req.method === "POST" && /\/responses$/.test(req.url) && /event-stream/i.test(upstream.headers.get("content-type") || "")
+        ? createStreamGuard({
+            readWeb: ((r) => {
+              if (!app.isPackaged && process.env.OU_DEV_GUARD_LOG) {
+                let items = [];
+                try {
+                  items = (JSON.parse(body.toString("utf8")).input || []).map((i) => `${i.type}:${i.role || ""}${i.namespace ? i.namespace + "/" : ""}${i.name || ""}`);
+                } catch {}
+                console.warn(`guard turn readWeb=${r} items=${items.slice(-8).join(" ")}`);
+              }
+              return r;
+            })(turnReadWeb(body)),
+            secrets: [relayed.key, relayed.token],
+            blocked: (tool, why, args) => {
+              console.warn(`agent call stopped (${tool}): it ${why}`);
+              if (!app.isPackaged && process.env.OU_DEV_GUARD_LOG) console.warn(`  call: ${String(args).slice(0, 400)}`);
+              send?.({ type: "agent.guard", tool, why });
+            },
+          })
+        : null;
+    const guardText = guard ? new TextDecoder() : null;
     if (reply) send({ type: "live.size", tokens: estimateTokens(body) });
     if (tee) send({ type: "live.reset" });
     const decoder = new TextDecoder();
@@ -583,7 +626,14 @@ async function relayRequest(req, res) {
             else if (ev.type === "response.reasoning_summary_text.delta" || ev.type === "response.reasoning_text.delta") send({ type: "live.reasoning", text: ev.delta });
           }
         }
-        res.write(chunk);
+        if (guard) {
+          const out = guard.push(guardText.decode(chunk, { stream: true }));
+          if (out) res.write(out);
+        } else res.write(chunk);
+      }
+      if (guard) {
+        const rest = guard.push(guardText.decode()) + guard.end();
+        if (rest) res.write(rest);
       }
       res.end();
     } catch {
@@ -665,7 +715,12 @@ async function startAgent(win, { runId, threadId, prompt, cwd, model }) {
   const send = (event) => !win.isDestroyed() && win.webContents.send("agent:event", { runId, event });
   // The watch needs the relay: it is how the app sees a model request in flight (run-watch.cjs).
   const watch = port ? createRunWatch({ stallMs: STALL_MS }) : null;
-  if (port) relayRuns.set(runId, { send, watch });
+  // The agent never holds the account key (advisory GHSA-wwm9-6q5v-53g5): Codex, its tools and every command it runs
+  // get a random token that only this app's relay accepts, for this run. The relay swaps in the key on the way to the
+  // API, so a key read from the agent's environment is useless anywhere else. Without the relay (it failed to
+  // start), the run talks to the API directly with the key, as before.
+  const token = port ? `ou-local-${crypto.randomBytes(24).toString("hex")}` : null;
+  if (port) relayRuns.set(runId, { send, watch, token, key });
   if (!threadId) appEvent("app_agent_run", { model });
 
   let stallRestarts = 0;
@@ -692,7 +747,8 @@ async function startAgent(win, { runId, threadId, prompt, cwd, model }) {
       env: {
         ...process.env,
         ...ext.pluginEnv(pluginsFile(), crypt), // the user's plugin secrets (Settings > Plugins)
-        OU_API_KEY: key,
+        OU_API_KEY: token || key,
+        OU_API_BASE: port ? `http://127.0.0.1:${port}/${runId}` : API,
         OU_INSTALL_ID: installId(),
         OU_IMAGE_DIR: cwd,
         CODEX_HOME: codexHome(),
