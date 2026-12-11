@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ArrowUp, Chat, Check, ChevronRight, Clock, File, Folder, Gear, Globe, ImageIcon, Link, Pencil, Pin, Plus, Rewind, Search, Share, Sidebar, Spinner, Square, Terminal, Trash, VideoIcon, X } from "./icons";
 import {
   agentError,
@@ -1062,12 +1062,89 @@ function Composer({
   );
 }
 
-function useAutoScroll(dep: unknown) {
+// Keeps a conversation scrolled to its very end while the reader is there.
+//
+// Why (Dhruv, 2026-12-10: "when I open a previous session, it auto-scrolls to somewhere above the end, not to the very
+// bottom"): this used to be one smooth scrollTo(scrollHeight) after the first render. At that moment every picture
+// (LocalImage reads it over IPC after the render) is still a 200 px spinner box, and an <img> is 0 px tall until it
+// decodes, so the end was measured on a page much shorter than the finished one. In scripts/scroll-open-test.cjs, 29
+// pictures still loading put the end at 20,744 px of a 24,139 px page and the view stopped 3,395 px above it; real
+// picture chats stopped 300 to 2,200 px short. The smooth animation could also stop early or not run at all.
+//
+// Now the first jump is instant, before the first paint, and a ResizeObserver puts the end back in view whenever the
+// content or the box changes size (pictures and videos loading, a streaming reply, finished steps, the composer or the
+// window resizing), as long as the reader is at the end. Only the reader lets go of the end: a wheel, scroll keys,
+// touch or a drag (scrollbar, text selection) that moves the view up, or a click on a button in the conversation (an
+// opened "Thought:" or command stays where it was clicked). Scrolling back down to the end holds it again, and a new
+// message (sent, or Undo after a Rewind) goes back to the end. Any other move off the end is layout, not the reader
+// (the browser's scroll anchoring shifts the view when a picture above it changes size), so it is undone.
+// Before, every agent event also smooth-scrolled to the end, pulling a reader who had scrolled up back down.
+const AT_END_PX = 8;
+const SCROLL_KEYS = new Set(["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", " "]);
+function useStickToEnd(turnCount: number) {
   const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => {
+  const stuck = useRef(true);
+  const toEnd = useCallback(() => {
     const el = ref.current;
-    if (el) el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
-  }, [dep]);
+    if (el) el.scrollTop = el.scrollHeight;
+  }, []);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    toEnd();
+    let lastTop = el.scrollTop;
+    let inputAt = -Infinity; // the reader's last wheel, scroll key or touch
+    let pressed = false; // a pointer is down on the conversation: a scrollbar drag or a text selection can scroll it
+    const onScroll = () => {
+      const gap = el.scrollHeight - el.scrollTop - el.clientHeight;
+      const reader = pressed || performance.now() - inputAt < 1000;
+      if (reader && el.scrollTop < lastTop - 1 && gap > 1) stuck.current = false;
+      else if (gap <= AT_END_PX) stuck.current = true;
+      if (stuck.current && gap > 1) toEnd();
+      lastTop = el.scrollTop;
+    };
+    const onInput = () => {
+      inputAt = performance.now();
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (SCROLL_KEYS.has(e.key) && !(e.target as HTMLElement | null)?.closest?.("input, textarea, select, [contenteditable]")) onInput();
+    };
+    const onPress = (e: PointerEvent) => {
+      pressed = true;
+      if ((e.target as HTMLElement | null)?.closest?.("button")) stuck.current = false;
+    };
+    const onRelease = () => {
+      pressed = false;
+    };
+    const follow = new ResizeObserver(() => stuck.current && toEnd());
+    follow.observe(el);
+    if (el.firstElementChild) follow.observe(el.firstElementChild);
+    el.addEventListener("scroll", onScroll, { passive: true });
+    el.addEventListener("wheel", onInput, { passive: true });
+    el.addEventListener("touchmove", onInput, { passive: true });
+    el.addEventListener("pointerdown", onPress);
+    window.addEventListener("pointerup", onRelease);
+    window.addEventListener("pointercancel", onRelease);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      follow.disconnect();
+      el.removeEventListener("scroll", onScroll);
+      el.removeEventListener("wheel", onInput);
+      el.removeEventListener("touchmove", onInput);
+      el.removeEventListener("pointerdown", onPress);
+      window.removeEventListener("pointerup", onRelease);
+      window.removeEventListener("pointercancel", onRelease);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [toEnd]);
+  const prevCount = useRef(turnCount);
+  useLayoutEffect(() => {
+    if (turnCount > prevCount.current) {
+      stuck.current = true;
+      toEnd();
+    }
+    prevCount.current = turnCount;
+  }, [turnCount, toEnd]);
   return ref;
 }
 
@@ -1373,14 +1450,10 @@ function AgentView({
   useEffect(() => {
     if (convo.draft !== undefined) update(convo.id, (c) => ({ ...c, draft: undefined }));
   }, [convo.id]); // eslint-disable-line react-hooks/exhaustive-deps
-  const scroller = useAutoScroll(convo.turns);
+  // Opens at the very end and stays there as pictures load and replies stream, unless the user scrolls up to read.
+  const scroller = useStickToEnd(convo.turns.length);
   const live = useLive(convo.id);
   const streaming = busy && Boolean(live.text);
-  // Streaming text keeps the newest words in view, unless the user has scrolled up to read.
-  useEffect(() => {
-    const el = scroller.current;
-    if (el && el.scrollHeight - el.scrollTop - el.clientHeight < 160) el.scrollTop = el.scrollHeight;
-  }, [live, scroller]);
   // Rewind (on the user's own messages, like Claude's app): the conversation goes back to just before that
   // message, everything from it on is removed, and the message lands in the composer to change and send,
   // as "Edit in a branch" does but in place. The agent's session is dropped too (it remembers every turn),
